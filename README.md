@@ -200,3 +200,5 @@ payload_sep, parachute, descent_rate_mps, error_code`.
 
 \* Use the WebSocket bridge (§5) for serial on Firefox/Safari.
 Always serve over `http://localhost` — `file://` disables Web Serial and camera.
+
+updated readme file
