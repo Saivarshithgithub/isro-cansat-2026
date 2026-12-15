@@ -58,22 +58,131 @@ To see it run with zero hardware:
 Telemetry has **one entry point and one event**. `parser.js` is the only module
 that understands the wire format; every other module is a pure consumer that
 listens for the `telemetry` CustomEvent on `document`. This keeps the wire
-format in exactly one place.
+format in exactly one place. `video.js` is the exception that never joins that
+bus: the camera uses `getUserMedia` on its own.
 
+![Animated packet flow](assets/flow.svg)
+
+The loop above is the happy path for one line. A ring marks the active step;
+the blue dot is the downlink packet and the amber dot is an uplink command
+(`sendCommand` in `serial.js`, falling back to `wsSend`).
+
+```mermaid
+flowchart LR
+    subgraph airborne ["CanSat"]
+        FW["cansat_firmware.ino<br/>BMP280, MPU-6050, GPS, servos"]
+        SIMFW["cansat_simulator.ino<br/>same wire format, no sensors"]
+    end
+    FW --> LINE["$CSAT line, 5 Hz, 115200"]
+    SIMFW --> LINE
+    LINE --> PORT["PC serial port"]
+
+    subgraph browser ["Browser GCS"]
+        SERIAL["serial.js"]
+        WS["websocket.js"]
+        SIM["controls.js simulator"]
+        PARSER["parser.js<br/>dispatchTelemetry"]
+        BUS["CustomEvent telemetry"]
+        CHARTS["charts.js"]
+        MAP["map.js"]
+        ORIENT["orientation.js"]
+        ERR["error-codes.js"]
+        MISSION["mission.js"]
+        DATA["data-manager.js"]
+        CTRL["controls.js<br/>Start / Stop / commands"]
+    end
+
+    PORT --> SERIAL
+    PORT -->|"server/bridge.py"| WS
+    SERIAL --> PARSER
+    WS --> PARSER
+    SIM --> PARSER
+    PARSER --> BUS
+    BUS --> CHARTS
+    BUS --> MAP
+    BUS --> ORIENT
+    BUS --> ERR
+    BUS --> MISSION
+    BUS --> DATA
+    CTRL -.->|"window.GCS.streaming"| PARSER
+    CTRL -.->|"SEP CHUTE REDUND ARM ABORT PING TIME"| SERIAL
+    CTRL -.-> WS
 ```
-                 Web Serial  ─┐
-                              ├─► parser.js ──(CustomEvent 'telemetry')──►  all consumers
-   WebSocket bridge (opt.) ──┘   • validates checksum
-                                 • splits 18 fields
-                                 • derives descent rate + 4-digit error code
-                                 • gated by window.GCS.streaming
+
+### What happens to one line
+
+| Step | Code | Continues when | Stops when |
+|------|------|----------------|------------|
+| 1 | `cansat_firmware.ino` every 200 ms | Sensors are packed into `$CSAT,…*XX` (a failed barometer sends altitude, temperature and pressure as 0) | — |
+| 2 | USB serial, or `server/bridge.py` | The line is copied unchanged | Bridge has no clients: the line is still read, just not delivered |
+| 3 | `serial.js` read loop, `websocket.js` `onmessage`, or `controls.js` `simStep` | Each path calls `dispatchTelemetry(rawLine)` | Connect alone does nothing visible. **Start** must set `window.GCS.streaming` first. The in-GCS simulator calls `startStreaming()` itself |
+| 4 | `parser.js` | `streaming` is true, the line does not start with `#`, it starts with `$CSAT`, the XOR checksum matches, and there are at least 19 comma tokens | Gate closed, firmware ACK (`# ACK` / `# PONG` / `# NAK`), bad checksum, or a short line. Those returns are silent to the panels |
+| 5 | `parser.js` derive | Descent rate is `(prevAlt − alt) / dt` only when `0.05 s < dt < 2 s`. Error code is then four digits | Outside that `dt` window, `rateValid` is false and digit 1 stays `0` |
+| 6 | `document` | `CustomEvent('telemetry', { detail })` | No second bus. Consumers do not call each other |
+| 7 | Listeners | `charts.js`, `map.js` (plots only if `gpsFix`), `orientation.js`, `error-codes.js`, `mission.js`, `data-manager.js` | `video.js` is not a listener |
+
+Uplink is the reverse pipe, not a telemetry packet. Command buttons in
+`controls.js` call `sendCommand(cmd)`, which writes `cmd + '\n'` to the open
+Web Serial port, or to the WebSocket if serial is not writable. Firmware
+answers with `# ACK <cmd>` (`PING` answers `# PONG`). `parser.js` drops every
+`#` line.
+
+### Mission phases
+
+Flight phase is a number **in the packet** (`state`, 0–5). `mission.js` only
+displays it (`PAD` through `RECOVERY`) and runs the mission clock. The
+transitions below are decided on the CanSat.
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    [*] --> PAD
+    PAD --> ASCENT: baro altitude greater than 10 m
+    ASCENT --> APOGEE: altitude falls more than 5 m from the previous sample
+    APOGEE --> DESCENT: deploy separation if still attached, then state = 3
+    DESCENT --> LANDING: altitude below 20 m
+    LANDING --> RECOVERY: altitude below 5 m and almost still
+    RECOVERY --> [*]
 ```
+
+| State | Id | Firmware (`updateMissionState`) | In-browser simulator (`simStep`) |
+|-------|----|----------------------------------|-----------------------------------|
+| PAD | 0 | Boot, or `ARM` | Holds until `t > 1 s`, then climbs at 28 m/s |
+| ASCENT | 1 | Barometric altitude `> 10 m` | Until altitude `>= 380 m` |
+| APOGEE | 2 | Altitude `< previous − 5 m` | One step: sets `sep` (stays 0 for `sepfail`) and picks descent speed |
+| DESCENT | 3 | Same cycle as apogee, after auto-separate | Until altitude `< 15 m`. Nominal vertical speed −9 m/s; `fastdescent` uses −16 |
+| LANDING | 4 | Altitude `< 20 m` | Speed −2 m/s until altitude `<= 0.5 m` |
+| RECOVERY | 5 | Altitude `< 5 m` and `abs(alt − prevAlt) < 0.5`, or `ABORT` | Terminal. The simulator interval stops |
+
+`ABORT` deploys the parachute and forces state 5 from whatever phase the
+firmware is in. `ARM` returns to PAD, clears both actuator latches, and drives
+both servos back to 0. `REDUND` fires separation and parachute together.
+`SEP` and `CHUTE` each fire one servo. None of these commands are required for
+the automatic apogee separation.
+
+Simulator scenarios only change `simStep` (they are not firmware modes):
+
+| Scenario | Effect |
+|----------|--------|
+| `nominal` | Separate at apogee, descend near 9 m/s |
+| `fastdescent` | Descent speed −16 m/s, so digit 1 goes to 1 during DESCENT |
+| `gpsloss` | `gpsFix` is 0 while sim time is between 6 s and 14 s |
+| `sepfail` | `sep` stays 0, so digit 3 goes to 1 from DESCENT onward |
+| Inject Fault | One packet: DESCENT, no separation, parachute on, no GPS, primed out-of-range descent rate, so the code is `1111` |
+
+### 4-digit code, as the parser sets it
+
+Digit 1 is armed only in DESCENT (`missionState === 3`) and only with a valid
+rate outside **8–10 m/s**. Digit 2 is `1` whenever `gpsFix` is false, in every
+phase. Digit 3 is `1` when `missionState >= 3` and the payload is still
+attached. Digit 4 is `1` whenever the parachute flag is set. `0000` means none
+of those conditions hold.
 
 Consumers subscribe independently:
 
 | Module            | Panel / job                                             |
 |-------------------|--------------------------------------------------------|
-| `charts.js`       | Scrolling altitude / temp / pressure / descent graphs  |
+| `charts.js`       | Scrolling altitude / pressure / temp / descent / battery graphs |
 | `map.js`          | Leaflet GPS track + live marker                        |
 | `orientation.js`  | Three.js 3D attitude cube (complementary filter)       |
 | `video.js`        | Live camera feed + snapshot                            |
@@ -200,5 +309,3 @@ payload_sep, parachute, descent_rate_mps, error_code`.
 
 \* Use the WebSocket bridge (§5) for serial on Firefox/Safari.
 Always serve over `http://localhost` — `file://` disables Web Serial and camera.
-
-updated readme file
