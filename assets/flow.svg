@@ -1,221 +1,191 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 560" role="img" aria-labelledby="flowTitle flowDesc">
-  <title id="flowTitle">CanSat packet flow</title>
-  <desc id="flowDesc">One repeating loop: firmware builds a $CSAT line, ingest calls dispatchTelemetry, parser.js gates and enriches it, then a telemetry CustomEvent reaches the GCS consumers.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 380" width="100%" height="100%" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">
+  <defs>
+    <style>
+      .bg { fill: #0a0c10; }
+      .outer { fill: none; stroke: #1a202c; stroke-width: 1; }
+      .node { fill: #11151c; stroke: #242c3a; stroke-width: 1.5; rx: 8; }
+      .node-dim { fill: #0e1218; stroke: #1d2430; stroke-width: 1.25; rx: 8; }
+      .wire { fill: none; stroke: #242c3a; stroke-width: 1.75; stroke-linejoin: round; }
+      .wire-dim { fill: none; stroke: #1d2430; stroke-width: 1.25; stroke-linejoin: round; stroke-dasharray: 5 4; }
+      .title { fill: #f1f5f9; font-size: 14px; font-weight: 700; letter-spacing: 0.02em; }
+      .claim { fill: #7c8798; font-size: 11px; }
+      .n-tag { fill: #64748b; font-size: 10px; font-weight: 700; letter-spacing: 0.06em; }
+      .n-title { fill: #e2e8f0; font-size: 12.5px; font-weight: 700; }
+      .n-sub { fill: #64748b; font-size: 10.5px; }
+      .pkt-lbl { fill: #4cf490; font-size: 10px; font-weight: 700; text-anchor: middle; }
+      .legend { fill: #64748b; font-size: 10px; }
+      .branch { fill: #64748b; font-size: 10px; font-weight: 700; text-anchor: middle; }
+      .note { fill: #556274; font-size: 10px; }
+    </style>
+
+    <marker id="chev" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 1 1 L 6 4 L 1 7" fill="none" stroke="#3b4659" stroke-width="1.5" stroke-linecap="round" />
+    </marker>
+    <marker id="chev-dim" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 1 1 L 6 4 L 1 7" fill="none" stroke="#2a3442" stroke-width="1.5" stroke-linecap="round" />
+    </marker>
+
+    <filter id="sig-glow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="3.5" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+  </defs>
+
+  <rect class="bg" width="920" height="380" rx="12" />
+  <rect class="outer" x="10" y="10" width="900" height="360" rx="10" />
+
+  <text x="28" y="38" class="title">HOW CANSAT TELEMETRY FLOWS</text>
+  <text x="28" y="56" class="claim">One parser. One telemetry event. Every panel listens independently.</text>
+
+  <!-- Main wires -->
+  <path class="wire" d="M 194 196 L 246 196" marker-end="url(#chev)" />
+  <path class="wire" d="M 416 196 L 468 196" marker-end="url(#chev)" />
+  <path class="wire" d="M 638 196 L 690 196" marker-end="url(#chev)" />
+  <!-- Drop branch -->
+  <path class="wire" d="M 331 156 L 331 98 L 468 98" marker-end="url(#chev)" />
+  <text x="392" y="90" class="branch">DROP</text>
+  <!-- Uplink (dashed, reverse) -->
+  <path class="wire-dim" d="M 109 286 L 109 236" marker-end="url(#chev-dim)" />
+  <text x="122" y="266" class="note">uplink: sendCommand()  (SEP / CHUTE / ARM / ...)</text>
+
+  <!-- 01 SOURCE -->
+  <rect id="n-src" class="node" x="24" y="156" width="170" height="80" />
+  <text x="38" y="176" class="n-tag">01 · INPUTS (any one)</text>
+  <text x="38" y="196" class="n-title">serial.js / websocket.js</text>
+  <text x="38" y="214" class="n-sub">or controls.js simulator</text>
+  <text x="38" y="228" class="n-sub">→ dispatchTelemetry(line)</text>
+
+  <!-- 02 PARSER -->
+  <rect id="n-parse" class="node" x="246" y="156" width="170" height="80" />
+  <text x="260" y="176" class="n-tag">02 · PARSE (only here)</text>
+  <text x="260" y="196" class="n-title">parser.js</text>
+  <text x="260" y="214" class="n-sub">gate · XOR checksum</text>
+  <text x="260" y="228" class="n-sub">derive rate + 4-digit code</text>
+
+  <!-- 03 DROP -->
+  <rect id="n-drop" class="node-dim" x="468" y="66" width="170" height="64" />
+  <text x="482" y="86" class="n-tag">03A · DROP</text>
+  <text x="482" y="104" class="n-title">return false</text>
+  <text x="482" y="120" class="n-sub">!streaming / #ACK / bad</text>
+
+  <!-- 03 EVENT -->
+  <rect id="n-bus" class="node" x="468" y="156" width="170" height="80" />
+  <text x="482" y="176" class="n-tag">03B · EVENT BUS</text>
+  <text x="482" y="196" class="n-title">'telemetry'</text>
+  <text x="482" y="214" class="n-sub">CustomEvent on document</text>
+  <text x="482" y="228" class="n-sub">one event, many listeners</text>
+
+  <!-- 04 PANELS -->
+  <rect id="n-panels" class="node" x="690" y="132" width="206" height="140" />
+  <text x="704" y="152" class="n-tag">04 · PANELS (independent)</text>
+  <text x="704" y="172" class="n-title">charts.js      mission.js</text>
+  <text x="704" y="190" class="n-title">map.js         data-manager.js</text>
+  <text x="704" y="208" class="n-title">orientation.js error-codes.js</text>
+  <text x="704" y="232" class="n-sub">video.js = camera (separate)</text>
+  <text x="704" y="250" class="n-sub">no panel calls another</text>
+
+  <!-- Uplink source note -->
+  <rect id="n-cmd" class="node-dim" x="24" y="286" width="170" height="52" />
+  <text x="38" y="306" class="n-tag">UPLINK</text>
+  <text x="38" y="324" class="n-sub">controls.js → serial / ws</text>
+
+  <!-- Legend -->
+  <circle cx="34" cy="358" r="4" fill="#4cf490" />
+  <text x="46" y="362" class="legend">Animated packet = one valid $CSAT line (8s loop). Dim path = dropped / uplink.</text>
+
   <style>
-    :root {
-      --bg: #f6f8fb;
-      --card: #ffffff;
-      --ink: #1a2332;
-      --muted: #4a5b70;
-      --line: #8aa0b8;
-      --accent: #0b6bcb;
-      --accent-soft: #d6e8fb;
-      --warn: #9a5b00;
+    .pkt1 { opacity: 0; animation: p1 8s linear infinite; }
+    .pkt2 { opacity: 0; animation: p2 8s linear infinite; }
+    .pkt3 { opacity: 0; animation: p3 8s linear infinite; }
+
+    .ring-parse { fill: none; stroke: #4cf490; stroke-width: 1.5; opacity: 0; transform-box: fill-box; transform-origin: center; animation: r-parse 8s ease-out infinite; }
+    .ring-bus   { fill: none; stroke: #4cf490; stroke-width: 1.5; opacity: 0; transform-box: fill-box; transform-origin: center; animation: r-bus 8s ease-out infinite; }
+    .ring-panels{ fill: none; stroke: #4cf490; stroke-width: 1.5; opacity: 0; transform-box: fill-box; transform-origin: center; animation: r-panels 8s ease-out infinite; }
+
+    #n-parse  { animation: blink-parse 8s infinite; }
+    #n-bus    { animation: blink-bus 8s infinite; }
+    #n-panels { animation: blink-panels 8s infinite; }
+
+    @keyframes p1 {
+      0% { transform: translate(194px, 196px); opacity: 0; }
+      3% { opacity: 1; }
+      18% { transform: translate(246px, 196px); opacity: 1; }
+      20%, 100% { transform: translate(246px, 196px); opacity: 0; }
     }
-    @media (prefers-color-scheme: dark) {
-      :root {
-        --bg: #0f1419;
-        --card: #18222e;
-        --ink: #e7eef6;
-        --muted: #a9b8c9;
-        --line: #6d849c;
-        --accent: #5eb1ff;
-        --accent-soft: #16324d;
-        --warn: #ffcc80;
-      }
+    @keyframes p2 {
+      0%, 28% { transform: translate(416px, 196px); opacity: 0; }
+      30% { opacity: 1; }
+      46% { transform: translate(468px, 196px); opacity: 1; }
+      48%, 100% { transform: translate(468px, 196px); opacity: 0; }
     }
-    .bg { fill: var(--bg); }
-    .card { fill: var(--card); stroke: var(--line); }
-    .ink { fill: var(--ink); }
-    .muted { fill: var(--muted); }
-    .arrow { stroke: var(--line); fill: none; }
-    .dash { stroke: var(--warn); fill: none; stroke-dasharray: 5 4; }
-    .dot { fill: var(--accent); }
-    .dot-up { fill: var(--warn); }
-    .ring { fill: none; stroke: var(--accent); }
-    text { font-family: "Segoe UI", system-ui, sans-serif; }
+    @keyframes p3 {
+      0%, 58% { transform: translate(638px, 196px); opacity: 0; }
+      60% { opacity: 1; }
+      80% { transform: translate(690px, 196px); opacity: 1; }
+      82%, 100% { transform: translate(690px, 196px); opacity: 0; }
+    }
+
+    @keyframes r-parse {
+      0%, 18% { transform: scale(0.5); opacity: 0; }
+      20% { opacity: 0.9; }
+      28%, 100% { transform: scale(2.2); opacity: 0; }
+    }
+    @keyframes r-bus {
+      0%, 46% { transform: scale(0.5); opacity: 0; }
+      48% { opacity: 0.9; }
+      56%, 100% { transform: scale(2.2); opacity: 0; }
+    }
+    @keyframes r-panels {
+      0%, 78% { transform: scale(0.5); opacity: 0; }
+      80% { opacity: 0.9; }
+      90%, 100% { transform: scale(2.2); opacity: 0; }
+    }
+
+    @keyframes blink-parse {
+      0%, 18% { fill: #11151c; stroke: #242c3a; }
+      20% { fill: rgba(76, 244, 144, 0.24); stroke: #4cf490; }
+      22% { fill: rgba(76, 244, 144, 0.06); stroke: #242c3a; }
+      24% { fill: rgba(76, 244, 144, 0.24); stroke: #4cf490; }
+      26% { fill: rgba(76, 244, 144, 0.08); stroke: #4cf490; }
+      30%, 100% { fill: #11151c; stroke: #242c3a; }
+    }
+    @keyframes blink-bus {
+      0%, 46% { fill: #11151c; stroke: #242c3a; }
+      48% { fill: rgba(76, 244, 144, 0.24); stroke: #4cf490; }
+      50% { fill: rgba(76, 244, 144, 0.06); stroke: #242c3a; }
+      52% { fill: rgba(76, 244, 144, 0.24); stroke: #4cf490; }
+      54% { fill: rgba(76, 244, 144, 0.08); stroke: #4cf490; }
+      58%, 100% { fill: #11151c; stroke: #242c3a; }
+    }
+    @keyframes blink-panels {
+      0%, 78% { fill: #11151c; stroke: #242c3a; }
+      80% { fill: rgba(76, 244, 144, 0.24); stroke: #4cf490; }
+      82% { fill: rgba(76, 244, 144, 0.06); stroke: #242c3a; }
+      84% { fill: rgba(76, 244, 144, 0.24); stroke: #4cf490; }
+      86% { fill: rgba(76, 244, 144, 0.08); stroke: #4cf490; }
+      90%, 100% { fill: #11151c; stroke: #242c3a; }
+    }
   </style>
-  <rect class="bg" width="1000" height="560"/>
-  <text class="ink" x="20" y="28" font-size="15" font-weight="700">One telemetry packet, one event</text>
-  <text class="muted" x="20" y="46" font-size="11">Loop: airborne line, then ingest, parser gate, CustomEvent, consumers. Uplink is the dashed return.</text>
 
-  <!-- step cards: 20,218,416,614,812 -->
-  <g id="step1">
-    <rect class="card" x="20" y="62" width="168" height="108" rx="8"/>
-    <rect class="ring" x="20" y="62" width="168" height="108" rx="8" stroke-width="2.5" opacity="0">
-      <animate attributeName="opacity" values="1;1;0;0" keyTimes="0;0.16;0.18;1" dur="10s" repeatCount="indefinite"/>
-    </rect>
-    <circle class="ring" cx="104" cy="116" r="8" stroke-width="2" opacity="0">
-      <animate attributeName="opacity" values="0;1;0;0" keyTimes="0;0.04;0.16;1" dur="10s" repeatCount="indefinite"/>
-      <animate attributeName="r" values="10;52;52" keyTimes="0;0.16;1" dur="10s" repeatCount="indefinite"/>
-    </circle>
-    <text class="ink" x="32" y="82" font-size="12" font-weight="700">1  Airborne</text>
-    <text class="muted" x="32" y="100" font-size="11">cansat_firmware.ino</text>
-    <text class="muted" x="32" y="116" font-size="11">BMP280, MPU-6050, GPS</text>
-    <text class="muted" x="32" y="132" font-size="11">servos on pins 9 and 10</text>
-    <text class="muted" x="32" y="148" font-size="11">$CSAT line at 5 Hz</text>
+  <!-- Hit rings -->
+  <circle class="ring-parse" cx="246" cy="196" r="10" />
+  <circle class="ring-bus" cx="468" cy="196" r="10" />
+  <circle class="ring-panels" cx="690" cy="196" r="10" />
+
+  <!-- Moving packets -->
+  <g class="pkt1">
+    <circle r="4.5" fill="#4cf490" filter="url(#sig-glow)" />
+    <text y="-10" class="pkt-lbl">$CSAT</text>
   </g>
-  <g id="step2">
-    <rect class="card" x="218" y="62" width="168" height="108" rx="8"/>
-    <rect class="ring" x="218" y="62" width="168" height="108" rx="8" stroke-width="2.5" opacity="0">
-      <animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.18;0.20;0.34;0.36;1" dur="10s" repeatCount="indefinite"/>
-    </rect>
-    <circle class="ring" cx="302" cy="116" r="8" stroke-width="2" opacity="0">
-      <animate attributeName="opacity" values="0;0;1;0;0" keyTimes="0;0.18;0.22;0.34;1" dur="10s" repeatCount="indefinite"/>
-      <animate attributeName="r" values="10;10;52;52" keyTimes="0;0.18;0.34;1" dur="10s" repeatCount="indefinite"/>
-    </circle>
-    <text class="ink" x="230" y="82" font-size="12" font-weight="700">2  Downlink</text>
-    <text class="muted" x="230" y="100" font-size="11">115200 baud, newline</text>
-    <text class="muted" x="230" y="116" font-size="11">18 fields, XOR *XX</text>
-    <text class="muted" x="230" y="132" font-size="11">USB to the PC port</text>
-    <text class="muted" x="230" y="148" font-size="11"># lines are ACKs</text>
+  <g class="pkt2">
+    <circle r="4.5" fill="#4cf490" filter="url(#sig-glow)" />
+    <text y="-10" class="pkt-lbl">parsed</text>
   </g>
-  <g id="step3">
-    <rect class="card" x="416" y="62" width="168" height="108" rx="8"/>
-    <rect class="ring" x="416" y="62" width="168" height="108" rx="8" stroke-width="2.5" opacity="0">
-      <animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.36;0.38;0.52;0.54;1" dur="10s" repeatCount="indefinite"/>
-    </rect>
-    <circle class="ring" cx="500" cy="116" r="8" stroke-width="2" opacity="0">
-      <animate attributeName="opacity" values="0;0;1;0;0" keyTimes="0;0.36;0.40;0.52;1" dur="10s" repeatCount="indefinite"/>
-      <animate attributeName="r" values="10;10;52;52" keyTimes="0;0.36;0.52;1" dur="10s" repeatCount="indefinite"/>
-    </circle>
-    <text class="ink" x="428" y="82" font-size="12" font-weight="700">3  Ingest</text>
-    <text class="muted" x="428" y="100" font-size="11">serial.js Web Serial</text>
-    <text class="muted" x="428" y="116" font-size="11">websocket.js :8765</text>
-    <text class="muted" x="428" y="132" font-size="11">controls.js simulator</text>
-    <text class="muted" x="428" y="148" font-size="11">dispatchTelemetry()</text>
+  <g class="pkt3">
+    <circle r="4.5" fill="#4cf490" filter="url(#sig-glow)" />
+    <text y="-10" class="pkt-lbl">event</text>
   </g>
-  <g id="step4">
-    <rect class="card" x="614" y="62" width="168" height="108" rx="8"/>
-    <rect class="ring" x="614" y="62" width="168" height="108" rx="8" stroke-width="2.5" opacity="0">
-      <animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.54;0.56;0.70;0.72;1" dur="10s" repeatCount="indefinite"/>
-    </rect>
-    <circle class="ring" cx="698" cy="116" r="8" stroke-width="2" opacity="0">
-      <animate attributeName="opacity" values="0;0;1;0;0" keyTimes="0;0.54;0.58;0.70;1" dur="10s" repeatCount="indefinite"/>
-      <animate attributeName="r" values="10;10;52;52" keyTimes="0;0.54;0.70;1" dur="10s" repeatCount="indefinite"/>
-    </circle>
-    <text class="ink" x="626" y="82" font-size="12" font-weight="700">4  parser.js</text>
-    <text class="muted" x="626" y="100" font-size="11">drop if not streaming</text>
-    <text class="muted" x="626" y="116" font-size="11">ignore lines starting #</text>
-    <text class="muted" x="626" y="132" font-size="11">checksum, then 18 fields</text>
-    <text class="muted" x="626" y="148" font-size="11">descent rate + error</text>
-  </g>
-  <g id="step5">
-    <rect class="card" x="812" y="62" width="168" height="108" rx="8"/>
-    <rect class="ring" x="812" y="62" width="168" height="108" rx="8" stroke-width="2.5" opacity="0">
-      <animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.72;0.74;0.88;0.90;1" dur="10s" repeatCount="indefinite"/>
-    </rect>
-    <circle class="ring" cx="896" cy="116" r="8" stroke-width="2" opacity="0">
-      <animate attributeName="opacity" values="0;0;1;0;0" keyTimes="0;0.72;0.76;0.88;1" dur="10s" repeatCount="indefinite"/>
-      <animate attributeName="r" values="10;10;52;52" keyTimes="0;0.72;0.88;1" dur="10s" repeatCount="indefinite"/>
-    </circle>
-    <text class="ink" x="824" y="82" font-size="12" font-weight="700">5  SignalBus</text>
-    <text class="muted" x="824" y="100" font-size="11">CustomEvent</text>
-    <text class="muted" x="824" y="116" font-size="11">name: telemetry</text>
-    <text class="muted" x="824" y="132" font-size="11">target: document</text>
-    <text class="muted" x="824" y="148" font-size="11">detail = enriched pkt</text>
-  </g>
-
-  <path class="arrow" id="spine" d="M104,116 H302 H500 H698 H896" stroke-width="1.6"/>
-  <polygon points="210,112 218,116 210,120" fill="var(--line)"/>
-  <polygon points="408,112 416,116 408,120" fill="var(--line)"/>
-  <polygon points="606,112 614,116 606,120" fill="var(--line)"/>
-  <polygon points="804,112 812,116 804,120" fill="var(--line)"/>
-
-  <circle class="dot" r="4.5">
-    <animateMotion dur="10s" repeatCount="indefinite" calcMode="linear"
-      keyPoints="0;0.25;0.5;0.75;1;1" keyTimes="0;0.18;0.36;0.54;0.72;1" path="M104,116 L302,116 L500,116 L698,116 L896,116"/>
-  </circle>
-
-  <!-- uplink return -->
-  <rect class="card" x="416" y="186" width="168" height="64" rx="8"/>
-  <text class="ink" x="428" y="206" font-size="12" font-weight="700">controls.js</text>
-  <text class="muted" x="428" y="222" font-size="11">Start/Stop sets streaming</text>
-  <text class="muted" x="428" y="238" font-size="11">sendCommand(cmd + LF)</text>
-  <path class="dash" d="M416,218 H310 V170" stroke-width="1.5"/>
-  <polygon points="306,178 310,170 314,178" fill="var(--warn)"/>
-  <text class="muted" x="318" y="204" font-size="10">uplink</text>
-  <circle class="dot-up" r="3.5">
-    <animateMotion dur="10s" repeatCount="indefinite" calcMode="linear"
-      keyPoints="0;0;1;1" keyTimes="0;0.36;0.54;1" path="M500,218 L310,218 L310,170"/>
-  </circle>
-
-  <!-- consumer bus -->
-  <path class="arrow" d="M896,170 V268 H95" stroke-width="1.6"/>
-  <path class="arrow" d="M95,268 V318" stroke-width="1.6"/>
-  <path class="arrow" d="M257,268 V318" stroke-width="1.6"/>
-  <path class="arrow" d="M419,268 V318" stroke-width="1.6"/>
-  <path class="arrow" d="M581,268 V318" stroke-width="1.6"/>
-  <path class="arrow" d="M743,268 V318" stroke-width="1.6"/>
-  <path class="arrow" d="M905,268 V318" stroke-width="1.6"/>
-
-  <g id="consumers">
-    <rect class="card" x="20" y="318" width="150" height="72" rx="8"/>
-    <rect class="card" x="182" y="318" width="150" height="72" rx="8"/>
-    <rect class="card" x="344" y="318" width="150" height="72" rx="8"/>
-    <rect class="card" x="506" y="318" width="150" height="72" rx="8"/>
-    <rect class="card" x="668" y="318" width="150" height="72" rx="8"/>
-    <rect class="card" x="830" y="318" width="150" height="72" rx="8"/>
-    <rect class="ring" x="20" y="318" width="150" height="72" rx="8" stroke-width="2.5" opacity="0">
-      <animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.72;0.74;0.90;0.92;1" dur="10s" repeatCount="indefinite"/>
-    </rect>
-    <rect class="ring" x="182" y="318" width="150" height="72" rx="8" stroke-width="2.5" opacity="0">
-      <animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.72;0.74;0.90;0.92;1" dur="10s" repeatCount="indefinite"/>
-    </rect>
-    <rect class="ring" x="344" y="318" width="150" height="72" rx="8" stroke-width="2.5" opacity="0">
-      <animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.72;0.74;0.90;0.92;1" dur="10s" repeatCount="indefinite"/>
-    </rect>
-    <rect class="ring" x="506" y="318" width="150" height="72" rx="8" stroke-width="2.5" opacity="0">
-      <animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.72;0.74;0.90;0.92;1" dur="10s" repeatCount="indefinite"/>
-    </rect>
-    <rect class="ring" x="668" y="318" width="150" height="72" rx="8" stroke-width="2.5" opacity="0">
-      <animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.72;0.74;0.90;0.92;1" dur="10s" repeatCount="indefinite"/>
-    </rect>
-    <rect class="ring" x="830" y="318" width="150" height="72" rx="8" stroke-width="2.5" opacity="0">
-      <animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.72;0.74;0.90;0.92;1" dur="10s" repeatCount="indefinite"/>
-    </rect>
-    <text class="ink" x="32" y="342" font-size="12" font-weight="700">charts.js</text>
-    <text class="muted" x="32" y="360" font-size="11">alt, press, temp</text>
-    <text class="muted" x="32" y="376" font-size="11">descent, battery</text>
-    <text class="ink" x="194" y="342" font-size="12" font-weight="700">map.js</text>
-    <text class="muted" x="194" y="360" font-size="11">Leaflet track</text>
-    <text class="muted" x="194" y="376" font-size="11">only if gpsFix</text>
-    <text class="ink" x="356" y="342" font-size="12" font-weight="700">orientation.js</text>
-    <text class="muted" x="356" y="360" font-size="11">Three.js cube</text>
-    <text class="muted" x="356" y="376" font-size="11">accel + gyro</text>
-    <text class="ink" x="518" y="342" font-size="12" font-weight="700">error-codes.js</text>
-    <text class="muted" x="518" y="360" font-size="11">4-digit banner</text>
-    <text class="muted" x="518" y="376" font-size="11">fault event log</text>
-    <text class="ink" x="680" y="342" font-size="12" font-weight="700">mission.js</text>
-    <text class="muted" x="680" y="360" font-size="11">phase, timer</text>
-    <text class="muted" x="680" y="376" font-size="11">readouts, link</text>
-    <text class="ink" x="842" y="342" font-size="12" font-weight="700">data-manager.js</text>
-    <text class="muted" x="842" y="360" font-size="11">session buffer</text>
-    <text class="muted" x="842" y="376" font-size="11">CSV, localStorage</text>
-  </g>
-
-  <circle class="dot" r="3.5">
-    <animateMotion dur="10s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1" keyTimes="0;0.72;0.90;1" path="M896,170 L896,268 L95,268 L95,318"/>
-  </circle>
-  <circle class="dot" r="3.5">
-    <animateMotion dur="10s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1" keyTimes="0;0.72;0.90;1" path="M896,170 L896,268 L257,268 L257,318"/>
-  </circle>
-  <circle class="dot" r="3.5">
-    <animateMotion dur="10s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1" keyTimes="0;0.72;0.90;1" path="M896,170 L896,268 L419,268 L419,318"/>
-  </circle>
-  <circle class="dot" r="3.5">
-    <animateMotion dur="10s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1" keyTimes="0;0.72;0.90;1" path="M896,170 L896,268 L581,268 L581,318"/>
-  </circle>
-  <circle class="dot" r="3.5">
-    <animateMotion dur="10s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1" keyTimes="0;0.72;0.90;1" path="M896,170 L896,268 L743,268 L743,318"/>
-  </circle>
-  <circle class="dot" r="3.5">
-    <animateMotion dur="10s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1" keyTimes="0;0.72;0.90;1" path="M896,170 L896,268 L905,268 L905,318"/>
-  </circle>
-
-  <text class="muted" x="20" y="420" font-size="11">video.js is a separate camera path (getUserMedia). It does not subscribe to telemetry.</text>
-  <text class="muted" x="20" y="438" font-size="11">Connecting serial or WebSocket does not render packets. Start sets window.GCS.streaming; Stop clears it and keeps buffers.</text>
-  <text class="muted" x="20" y="456" font-size="11">cansat_simulator.ino uses the same 18-field line and the same uplink words, with no sensors attached.</text>
-  <text class="muted" x="20" y="486" font-size="11">Firmware phase thresholds and the in-browser simulator thresholds differ. See the mission table in README.</text>
 </svg>
