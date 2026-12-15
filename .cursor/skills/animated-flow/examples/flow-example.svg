@@ -1,0 +1,175 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 340" width="100%" height="100%" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">
+  <defs>
+    <style>
+      .bg { fill: #0a0c10; }
+      .outer { fill: none; stroke: #1a202c; stroke-width: 1; }
+      .node { fill: #11151c; stroke: #242c3a; stroke-width: 1.5; rx: 8; }
+      .node-dim { fill: #0e1218; stroke: #1d2430; stroke-width: 1.25; rx: 8; }
+      .wire { fill: none; stroke: #242c3a; stroke-width: 1.75; stroke-linejoin: round; }
+      .title { fill: #f1f5f9; font-size: 14px; font-weight: 700; letter-spacing: 0.02em; }
+      .claim { fill: #7c8798; font-size: 11px; }
+      .n-tag { fill: #64748b; font-size: 10px; font-weight: 700; letter-spacing: 0.06em; }
+      .n-title { fill: #e2e8f0; font-size: 12.5px; font-weight: 700; }
+      .n-sub { fill: #64748b; font-size: 10.5px; }
+      .pkt-lbl { fill: #4cf490; font-size: 10px; font-weight: 700; text-anchor: middle; }
+      .legend { fill: #64748b; font-size: 10px; }
+    </style>
+
+    <marker id="chev" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 1 1 L 6 4 L 1 7" fill="none" stroke="#3b4659" stroke-width="1.5" stroke-linecap="round" />
+    </marker>
+
+    <filter id="sig-glow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="3.5" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+  </defs>
+
+  
+  <rect class="bg" width="880" height="340" rx="12" />
+  <rect class="outer" x="10" y="10" width="860" height="320" rx="10" />
+
+  
+  <text x="28" y="38" class="title">REQUEST ROUTING &amp; CACHE FALLBACK</text>
+  <text x="28" y="56" class="claim">Valid requests hit memory cache first; cache misses fall through to worker and hydrate store.</text>
+
+  
+  <path class="wire" d="M 178 165 L 254 165" marker-end="url(#chev)" />
+  <path class="wire" d="M 410 165 L 455 165 L 455 112 L 494 112" marker-end="url(#chev)" />
+  <path class="wire" d="M 410 165 L 455 165 L 455 225 L 494 225" marker-end="url(#chev)" />
+  <path class="wire" d="M 660 112 L 690 112 L 690 165 L 714 165" marker-end="url(#chev)" />
+  <path class="wire" d="M 660 225 L 690 225 L 690 165 L 714 165" marker-end="url(#chev)" />
+
+  
+  <rect id="n-in" class="node" x="28" y="130" width="150" height="70" />
+  <text x="42" y="150" class="n-tag">01 · INGRESS</text>
+  <text x="42" y="169" class="n-title">API Gateway</text>
+  <text x="42" y="186" class="n-sub">verify token + key</text>
+
+  <rect id="n-gate" class="node" x="260" y="130" width="150" height="70" />
+  <text x="274" y="150" class="n-tag">02 · LOOKUP</text>
+  <text x="274" y="169" class="n-title">Cache Gate</text>
+  <text x="274" y="186" class="n-sub">hit or miss?</text>
+
+  <rect id="n-hit" class="node" x="500" y="78" width="160" height="68" />
+  <text x="514" y="98" class="n-tag">03A · HIT</text>
+  <text x="514" y="116" class="n-title">Memory Store</text>
+  <text x="514" y="132" class="n-sub">read &lt; 5ms</text>
+
+  <rect id="n-miss" class="node-dim" x="500" y="191" width="160" height="68" />
+  <text x="514" y="211" class="n-tag">03B · MISS</text>
+  <text x="514" y="229" class="n-title">Worker Compute</text>
+  <text x="514" y="245" class="n-sub">fetch + backfill</text>
+
+  <rect id="n-out" class="node" x="720" y="130" width="132" height="70" />
+  <text x="734" y="150" class="n-tag">04 · EGRESS</text>
+  <text x="734" y="169" class="n-title">Response</text>
+  <text x="734" y="186" class="n-sub">200 JSON</text>
+
+  
+  <circle cx="34" cy="304" r="4" fill="#4cf490" />
+  <text x="46" y="308" class="legend">Active packet + blinking hit fill (8s shared loop)</text>
+
+  
+  <style>
+    .pkt1 { opacity: 0; animation: p1 8s linear infinite; }
+    .pkt2 { opacity: 0; animation: p2 8s linear infinite; }
+    .pkt3 { opacity: 0; animation: p3 8s linear infinite; }
+
+    .ring-gate { fill: none; stroke: #4cf490; stroke-width: 1.5; opacity: 0; transform-box: fill-box; transform-origin: center; animation: r-gate 8s ease-out infinite; }
+    .ring-hit  { fill: none; stroke: #4cf490; stroke-width: 1.5; opacity: 0; transform-box: fill-box; transform-origin: center; animation: r-hit 8s ease-out infinite; }
+    .ring-out  { fill: none; stroke: #4cf490; stroke-width: 1.5; opacity: 0; transform-box: fill-box; transform-origin: center; animation: r-out 8s ease-out infinite; }
+
+    #n-gate { animation: blink-gate 8s infinite; }
+    #n-hit  { animation: blink-hit 8s infinite; }
+    #n-out  { animation: blink-out 8s infinite; }
+
+    @keyframes p1 {
+      0% { transform: translate(178px, 165px); opacity: 0; }
+      3% { opacity: 1; }
+      19% { transform: translate(260px, 165px); opacity: 1; }
+      21%, 100% { transform: translate(260px, 165px); opacity: 0; }
+    }
+    @keyframes p2 {
+      0%, 27% { transform: translate(410px, 165px); opacity: 0; }
+      29% { opacity: 1; }
+      37% { transform: translate(455px, 165px); opacity: 1; }
+      44% { transform: translate(455px, 112px); opacity: 1; }
+      52% { transform: translate(500px, 112px); opacity: 1; }
+      54%, 100% { transform: translate(500px, 112px); opacity: 0; }
+    }
+    @keyframes p3 {
+      0%, 59% { transform: translate(660px, 112px); opacity: 0; }
+      61% { opacity: 1; }
+      68% { transform: translate(690px, 112px); opacity: 1; }
+      75% { transform: translate(690px, 165px); opacity: 1; }
+      82% { transform: translate(720px, 165px); opacity: 1; }
+      84%, 100% { transform: translate(720px, 165px); opacity: 0; }
+    }
+
+    @keyframes r-gate {
+      0%, 19% { transform: scale(0.5); opacity: 0; }
+      21% { opacity: 0.9; }
+      28%, 100% { transform: scale(2.2); opacity: 0; }
+    }
+    @keyframes r-hit {
+      0%, 51% { transform: scale(0.5); opacity: 0; }
+      53% { opacity: 0.9; }
+      60%, 100% { transform: scale(2.2); opacity: 0; }
+    }
+    @keyframes r-out {
+      0%, 81% { transform: scale(0.5); opacity: 0; }
+      83% { opacity: 0.9; }
+      92%, 100% { transform: scale(2.2); opacity: 0; }
+    }
+
+    /* Blinking green fill + stroke on hit */
+    @keyframes blink-gate {
+      0%, 19% { fill: #11151c; stroke: #242c3a; }
+      20% { fill: rgba(76, 244, 144, 0.24); stroke: #4cf490; }
+      22% { fill: rgba(76, 244, 144, 0.06); stroke: #242c3a; }
+      24% { fill: rgba(76, 244, 144, 0.24); stroke: #4cf490; }
+      26% { fill: rgba(76, 244, 144, 0.08); stroke: #4cf490; }
+      29%, 100% { fill: #11151c; stroke: #242c3a; }
+    }
+    @keyframes blink-hit {
+      0%, 51% { fill: #11151c; stroke: #242c3a; }
+      52% { fill: rgba(76, 244, 144, 0.24); stroke: #4cf490; }
+      54% { fill: rgba(76, 244, 144, 0.06); stroke: #242c3a; }
+      56% { fill: rgba(76, 244, 144, 0.24); stroke: #4cf490; }
+      58% { fill: rgba(76, 244, 144, 0.08); stroke: #4cf490; }
+      61%, 100% { fill: #11151c; stroke: #242c3a; }
+    }
+    @keyframes blink-out {
+      0%, 81% { fill: #11151c; stroke: #242c3a; }
+      82% { fill: rgba(76, 244, 144, 0.24); stroke: #4cf490; }
+      84% { fill: rgba(76, 244, 144, 0.06); stroke: #242c3a; }
+      86% { fill: rgba(76, 244, 144, 0.24); stroke: #4cf490; }
+      88% { fill: rgba(76, 244, 144, 0.08); stroke: #4cf490; }
+      92%, 100% { fill: #11151c; stroke: #242c3a; }
+    }
+  </style>
+
+  
+  <circle class="ring-gate" cx="260" cy="165" r="10" />
+  <circle class="ring-hit" cx="500" cy="112" r="10" />
+  <circle class="ring-out" cx="720" cy="165" r="10" />
+
+  
+  <g class="pkt1">
+    <circle r="4.5" fill="#4cf490" filter="url(#sig-glow)" />
+    <text y="-10" class="pkt-lbl">GET /item</text>
+  </g>
+  <g class="pkt2">
+    <circle r="4.5" fill="#4cf490" filter="url(#sig-glow)" />
+    <text y="-10" class="pkt-lbl">HIT</text>
+  </g>
+  <g class="pkt3">
+    <circle r="4.5" fill="#4cf490" filter="url(#sig-glow)" />
+    <text y="-10" class="pkt-lbl">200 OK</text>
+  </g>
+  
+</svg>
