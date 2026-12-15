@@ -50,8 +50,6 @@ To see it run with zero hardware:
 
 ## 3. Architecture
 
-![Animated packet flow](assets/flow.svg)
-
 ![Architecture diagram](docs/architecture.png)
 
 > Full write-up in **[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)** (with a
@@ -202,3 +200,5 @@ payload_sep, parachute, descent_rate_mps, error_code`.
 
 \* Use the WebSocket bridge (§5) for serial on Firefox/Safari.
 Always serve over `http://localhost` — `file://` disables Web Serial and camera.
+
+updated readme file
