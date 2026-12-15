@@ -5,11 +5,12 @@ where each responsibility lives. For the exact field order, DOM ids and global
 names, see [`../CONTRACT.md`](../CONTRACT.md); for how to run it, see
 [`../README.md`](../README.md).
 
-![Architecture diagram](architecture.png)
+![Animated telemetry architecture diagram](architecture.svg)
 
-> The PNG above is generated from [`architecture.mmd`](architecture.mmd). The
-> same diagram is inlined as Mermaid at the bottom of this file, so it also
-> renders directly on GitHub.
+> The animated SVG follows [`architecture.mmd`](architecture.mmd) and traces the
+> real telemetry, checksum-drop, streaming-gate, and uplink paths. The
+> [`PNG`](architecture.png) is the static fallback. The same diagram is inlined
+> as Mermaid at the bottom of this file, so it also renders directly on GitHub.
 
 ---
 

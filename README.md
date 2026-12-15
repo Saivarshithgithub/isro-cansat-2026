@@ -50,9 +50,11 @@ To see it run with zero hardware:
 
 ## 3. Architecture
 
-![Architecture diagram](docs/architecture.png)
+![Animated telemetry architecture diagram](docs/architecture.svg)
 
-> Full write-up in **[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)** (with a
+> The animated SVG traces the real packet and control paths;
+> **[`docs/architecture.png`](docs/architecture.png)** is a static fallback. Full
+> write-up in **[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)** (with a
 > GitHub-rendered Mermaid version of the diagram above).
 
 Telemetry has **one entry point and one event**. `parser.js` is the only module
@@ -71,16 +73,16 @@ format in exactly one place.
 
 Consumers subscribe independently:
 
-| Module            | Panel / job                                             |
-|-------------------|--------------------------------------------------------|
-| `charts.js`       | Scrolling altitude / temp / pressure / descent graphs  |
-| `map.js`          | Leaflet GPS track + live marker                        |
-| `orientation.js`  | Three.js 3D attitude cube (complementary filter)       |
-| `video.js`        | Live camera feed + snapshot                            |
-| `error-codes.js`  | 4-digit fault banner + event log                       |
-| `mission.js`      | Mission state, timer, telemetry read-outs, link stats  |
-| `data-manager.js` | Session buffer, CSV export, localStorage persistence   |
-| `controls.js`     | Streaming gate, uplink commands, clock, **simulator**  |
+| Module | Responsibility |
+| --- | --- |
+| `charts.js` | Renders scrolling altitude, temperature, pressure, and descent-rate graphs. |
+| `map.js` | Renders the Leaflet GPS track and live marker. |
+| `orientation.js` | Renders the Three.js 3D attitude cube using a complementary filter. |
+| `video.js` | Handles the live camera feed and snapshot capture. |
+| `error-codes.js` | Displays the 4-digit fault banner and timestamped event log. |
+| `mission.js` | Tracks mission state, mission timer, telemetry readouts, and link stats. |
+| `data-manager.js` | Manages the session buffer, CSV export, and `localStorage` persistence. |
+| `controls.js` | Handles the streaming gate, uplink commands, PC clock, and built-in simulator. |
 
 Script **load order** is fixed (`index.html`): `parser → serial → websocket →
 charts → map → orientation → video → error-codes → mission → data-manager →
@@ -103,14 +105,14 @@ Example: `$CSAT,42,312.5,24.8,980.3,13.082700,80.270700,318.0,1,0.020,-0.010,1.0
 
 ### 4-digit error code (derived by the GCS, never sent on the wire)
 
-| Digit | Fault              | Set to 1 when …                                   |
-|-------|--------------------|---------------------------------------------------|
-| d1    | Descent rate       | `state==3` and descent rate ∉ **[8, 10] m/s**     |
-| d2    | GPS                | GPS unavailable (`gpsFix==0`)                      |
-| d3    | Payload separation | `state>=3` and payload not separated              |
-| d4    | Emergency parachute| parachute deployed                                |
+| Digit | Fault | Set to `1` when |
+| --- | --- | --- |
+| `d1` | Descent rate | `state == 3` (DESCENT) and descent rate is outside `8–10 m/s`. |
+| `d2` | GPS | GPS is unavailable (`gpsFix == 0`). |
+| `d3` | Payload separation | `state >= 3` and payload separation has not occurred (`sep == 0`). |
+| `d4` | Emergency parachute | Emergency parachute is deployed (`chute == 1`). |
 
-`0000` = all nominal. The firmware keeps the code **off the wire** on purpose —
+`0000` means all nominal. The firmware keeps the code off the wire on purpose —
 the GCS computes it in `parser.js` so the fault logic is testable in the browser.
 
 ---
@@ -135,15 +137,22 @@ Then in the GCS click **Connect WebSocket** and accept `ws://localhost:8765`.
 
 Two sketches under `arduino/`:
 
-* **`cansat_firmware/`** — real flight firmware (BMP280 baro, MPU-6050 IMU,
-  TinyGPS++, two servos for separation/parachute). 5 Hz, 115200 baud. Wiring and
-  library list in `arduino/cansat_firmware/README.txt`.
-* **`cansat_simulator/`** — hardware-free sketch that fabricates a full flight in
-  the exact 18-field format. Upload to **any** Arduino (no sensors) to demo the
-  GCS end-to-end over real serial. *(PDF Requirement 11.)*
+| Sketch | Purpose | Notes |
+| --- | --- | --- |
+| `arduino/cansat_firmware/` | Real flight firmware | Uses BMP280 barometer, MPU-6050 IMU, TinyGPS++, and two servos (separation/parachute). Runs at 5 Hz, `115200` baud. Wiring and library list: `arduino/cansat_firmware/README.txt`. |
+| `arduino/cansat_simulator/` | Hardware-free flight simulator | Generates a full flight in the exact 18-field format. Upload to any Arduino (no sensors) to demo the GCS end-to-end over real serial (PDF Requirement 11). |
 
-Both accept the same uplink commands, each ACKed with `# ACK <cmd>`:
-`SEP`, `CHUTE`, `REDUND`, `ARM`, `ABORT`, `PING` (→ `# PONG`), `TIME,<epoch>`.
+Both accept the same uplink commands, each acknowledged with `# ACK <cmd>`:
+
+| Command | Action |
+| --- | --- |
+| `SEP` | Trigger payload separation. |
+| `CHUTE` | Trigger emergency parachute. |
+| `REDUND` | Trigger redundant action. |
+| `ARM` | Arm the system. |
+| `ABORT` | Abort the mission. |
+| `PING` | Link check; responds with `# PONG`. |
+| `TIME,<epoch>` | Sync mission time (Unix epoch). |
 
 ---
 
@@ -158,47 +167,46 @@ py data/generate_samples.py
 
 It writes:
 
-| File                             | Contents                                              |
-|----------------------------------|-------------------------------------------------------|
-| `sample_telemetry_log.txt`       | Raw `$CSAT` lines, nominal flight                     |
-| `sample_session.csv`             | 21-column parsed CSV (matches the Export CSV output)  |
-| `sample_telemetry_fault_log.txt` | Raw lines, fault-injection demo                       |
-| `sample_session_fault.csv`       | Fault CSV — exercises error digits d1/d2/d3           |
+| File | Contents |
+| --- | --- |
+| `data/sample_telemetry_log.txt` | Raw `$CSAT` lines for a nominal flight. |
+| `data/sample_session.csv` | 21-column parsed CSV matching the GCS Export CSV output. |
+| `data/sample_telemetry_fault_log.txt` | Raw `$CSAT` lines for a fault-injection demo. |
+| `data/sample_session_fault.csv` | Parsed fault CSV exercising error digits `d1`, `d2`, and `d3`. |
 
 The CSV columns are:
-`timestamp_ms, seq, altitude_m, temp_c, pressure_hpa, lat, lon, gps_alt_m,
-gps_fix, ax_g, ay_g, az_g, gx_dps, gy_dps, gz_dps, battery_v, mission_state,
-payload_sep, parachute, descent_rate_mps, error_code`.
+
+| Column group | Columns |
+| --- | --- |
+| Timing / identity | `timestamp_ms`, `seq` |
+| Environment / GPS | `altitude_m`, `temp_c`, `pressure_hpa`, `lat`, `lon`, `gps_alt_m`, `gps_fix` |
+| IMU / power | `ax_g`, `ay_g`, `az_g`, `gx_dps`, `gy_dps`, `gz_dps`, `battery_v` |
+| Mission / derived | `mission_state`, `payload_sep`, `parachute`, `descent_rate_mps`, `error_code` |
 
 ---
 
-## 8. Requirements checklist (PDF → files)
+## 8. Requirements checklist (PDF → implementation)
 
-| # | Requirement                        | Where                                     |
-|---|------------------------------------|-------------------------------------------|
-| 1 | Serial communication / downlink    | `js/serial.js`, `js/websocket.js`         |
-| 2 | Telemetry parsing + checksum       | `js/parser.js`                            |
-| 3 | Real-time graphs                   | `js/charts.js` (Chart.js)                 |
-| 4 | GPS tracking map                   | `js/map.js` (Leaflet + OSM)               |
-| 5 | 4-digit error / fault system       | `js/parser.js` + `js/error-codes.js`      |
-| 6 | 3D orientation view                | `js/orientation.js` (Three.js)            |
-| 7 | Live video feed                    | `js/video.js` (`getUserMedia`)            |
-| 8 | Mission control + uplink commands  | `js/mission.js`, `js/controls.js`         |
-| 9 | Data logging + CSV/PNG export      | `js/data-manager.js`, `js/controls.js`    |
-| 10| CanSat firmware                    | `arduino/cansat_firmware/`                |
-| 11| Dummy-telemetry generator          | `arduino/cansat_simulator/` + in-GCS sim  |
+| # | Requirement | Implementation |
+| --- | --- | --- |
+| 1 | Serial communication / downlink | `js/serial.js`, `js/websocket.js`, `server/bridge.py` |
+| 2 | Telemetry parsing and checksum validation | `js/parser.js` |
+| 3 | Real-time graphs | `js/charts.js` (Chart.js) |
+| 4 | GPS tracking map | `js/map.js` (Leaflet + OpenStreetMap) |
+| 5 | 4-digit error / fault system | `js/parser.js`, `js/error-codes.js` |
+| 6 | 3D orientation view | `js/orientation.js` (Three.js) |
+| 7 | Live video feed | `js/video.js` (`getUserMedia`) |
+| 8 | Mission control and uplink commands | `js/mission.js`, `js/controls.js` |
+| 9 | Data logging and CSV/PNG export | `js/data-manager.js`, `js/controls.js` |
+| 10 | CanSat firmware | `arduino/cansat_firmware/` |
+| 11 | Dummy telemetry generator | `arduino/cansat_simulator/`, built-in simulator in `js/controls.js` |
 
 ---
 
 ## 9. Browser support
 
-| Feature            | Chrome | Edge | Firefox | Safari |
-|--------------------|:------:|:----:|:-------:|:------:|
-| Web Serial         |   ✅   |  ✅  |   ❌ *  |  ❌ *  |
-| Camera / snapshot  |   ✅   |  ✅  |   ✅    |  ✅    |
-| Everything else    |   ✅   |  ✅  |   ✅    |  ✅    |
-
-\* Use the WebSocket bridge (§5) for serial on Firefox/Safari.
-Always serve over `http://localhost` — `file://` disables Web Serial and camera.
-
-updated readme file
+| Feature | Chrome | Edge | Firefox | Safari | Notes |
+| --- | --- | --- | --- | --- | --- |
+| Web Serial | Supported | Supported | Not supported | Not supported | Use the WebSocket bridge (§5) on Firefox/Safari. |
+| Camera / snapshot | Supported | Supported | Supported | Supported | Requires a secure context (`localhost` or HTTPS). |
+| Graphs, map, 3D, logging, exports | Supported | Supported | Supported | Supported | Serve over `http://localhost`; `file://` disables Web Serial and camera. |

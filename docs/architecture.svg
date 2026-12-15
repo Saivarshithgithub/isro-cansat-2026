@@ -1,0 +1,780 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     viewBox="0 0 1280 1240" width="1280" height="1240" role="img"
+     aria-labelledby="diagramTitle diagramDesc">
+  <title id="diagramTitle">CanSat GCS telemetry architecture</title>
+  <desc id="diagramDesc">Animated architecture diagram. Valid 18-field telemetry packets flow from the CanSat or simulator through the radio, PC serial port, and one of three browser input paths into parser.js. parser.js emits the single CustomEvent 'telemetry', which fans out to six independent consumers. A malformed checksum is shown as a red packet that is dropped at parser.js. Dashed control paths set the streaming gate and send uplink commands.</desc>
+  <defs>
+    <radialGradient id="bgGrad" cx="50%" cy="20%" r="85%">
+      <stop offset="0" stop-color="#0d1822"/>
+      <stop offset="1" stop-color="#060a0f"/>
+    </radialGradient>
+    <filter id="packetGlow" x="-250%" y="-250%" width="500%" height="500%">
+      <feGaussianBlur stdDeviation="2.4" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5"
+            markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#526c81"/>
+    </marker>
+  </defs>
+  <style>
+    .bg { fill: url(#bgGrad); }
+    .panel { fill: #0a1118; stroke: #1d2b38; stroke-width: 1.2; }
+    .panel-hardware { fill: #0a141c; stroke: #1d3646; }
+    .panel-input { fill: #091018; stroke: #1b2b38; }
+    .panel-consumers { fill: #09120e; stroke: #1d3527; }
+    .group-title { fill: #8ba4b8; font: 600 10.3px 'Segoe UI', system-ui, sans-serif; letter-spacing: 1.65px; }
+    .node .base { fill: #0e202b; stroke: #34c3ff; stroke-width: 1.5; }
+    .node-hw .base, .node-input .base { fill: #0e2430; stroke: #34c3ff; }
+    .node-input .base { stroke: #4f8aa6; }
+    .node-parser .base { fill: #292213; stroke: #ffb733; }
+    .node-bus .base { fill: #22152d; stroke: #c34dff; }
+    .node-consumer .base { fill: #0d2317; stroke: #34ff8f; }
+    .node-control .base { fill: #101a24; stroke: #7d97ab; }
+    .node-video .base { fill: #111a22; stroke: #5f7285; }
+    .node-title { fill: #e9f6fd; font: 600 12.5px 'Cascadia Code', 'SFMono-Regular', Consolas, monospace; }
+    .node-sub { fill: #9cb2c4; font: 400 10.2px 'Segoe UI', system-ui, sans-serif; }
+    .connector { fill: none; stroke: #3c5367; stroke-width: 1.5; marker-end: url(#arrow); }
+    .connector-soft { stroke: #314657; stroke-width: 1.3; }
+    .connector-control { fill: none; stroke: #5e7d94; stroke-width: 1.4; stroke-dasharray: 5 5; marker-end: url(#arrow); }
+    .edge-tag rect { fill: #081018; stroke: #243a4a; stroke-width: 1; }
+    .edge-tag text { fill: #7791a5; font: 500 8.7px 'Segoe UI', system-ui, sans-serif; letter-spacing: .2px; }
+    .packet-label { font: 600 9px 'Cascadia Code', 'SFMono-Regular', Consolas, monospace; paint-order: stroke; stroke: #071018; stroke-width: 3.4px; stroke-linejoin: round; }
+    .arrive-success { color: #36ff92; }
+    .arrive-fail { color: #ff5f6d; }
+    .glow { fill: #d8ffe8; fill-opacity: .32; stroke: currentColor; stroke-width: 2.4; opacity: 0; animation: hitPulse 24s linear infinite; }
+    .glow.arrive-fail { fill: #ff9aa4; fill-opacity: .38; }
+    .ring { fill: none; stroke: currentColor; stroke-width: 2.2; opacity: 0; transform-box: fill-box; transform-origin: center; animation: arrivalRing 24s ease-out infinite; }
+    .failure-note { opacity: 0; animation: failureNote 24s linear infinite; }
+    .failure-note rect { fill: #1d0b10; stroke: #ff5f6d; stroke-width: 1.2; }
+    .failure-note text { fill: #ff8a94; font: 600 8.6px 'Segoe UI', system-ui, sans-serif; letter-spacing: .2px; }
+    .masthead-title { fill: #dcecf7; font: 600 15px 'Segoe UI', system-ui, sans-serif; letter-spacing: .2px; }
+    .masthead-sub { fill: #6f889d; font: 400 9.5px 'Segoe UI', system-ui, sans-serif; letter-spacing: .5px; }
+    .legend rect { fill: #0a1118; stroke: #1d2b38; stroke-width: 1; }
+    .legend text { fill: #89a0b2; font: 500 8.9px 'Segoe UI', system-ui, sans-serif; }
+    @keyframes hitPulse {
+      0% { opacity: 0; }
+      0.55% { opacity: 1; }
+      1.55% { opacity: .18; }
+      2.55% { opacity: .92; }
+      4.1% { opacity: 0; }
+      100% { opacity: 0; }
+    }
+    @keyframes arrivalRing {
+      0% { transform: scale(.24); opacity: 0; }
+      1% { opacity: .9; }
+      5% { transform: scale(1.8); opacity: 0; }
+      100% { transform: scale(1.8); opacity: 0; }
+    }
+    @keyframes failureNote {
+      0% { opacity: 0; }
+      0.55% { opacity: 1; }
+      6.4% { opacity: 1; }
+      7.2% { opacity: 0; }
+      100% { opacity: 0; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .packet, .glow, .ring, .failure-note { display: none; }
+    }
+  </style>
+
+  <rect class="bg" width="1280" height="1240"/>
+  <rect x="0.5" y="0.5" width="1279" height="1239" fill="none" stroke="#10202b"/>
+
+  <g class="masthead">
+    <text class="masthead-title" x="70" y="53">CanSat GCS</text>
+    <text class="masthead-sub" x="70" y="73">three inputs · one event · many consumers</text>
+  </g>
+
+  <!-- group panels -->
+  <rect class="panel panel-hardware" x="315" y="36" width="650" height="154" rx="18"/>
+  <rect class="panel" x="70" y="450" width="1140" height="710" rx="18"/>
+  <rect class="panel panel-input" x="180" y="625" width="680" height="120" rx="14"/>
+  <rect class="panel panel-consumers" x="110" y="1038" width="1060" height="114" rx="14"/>
+
+  <text class="group-title" x="340" y="61">CANSAT (AIRBORNE)</text>
+  <text class="group-title" x="100" y="478">BROWSER GCS (CHROME / EDGE)</text>
+  <text class="group-title" x="520" y="646" text-anchor="middle">INPUT PATHS · THREE ENTRY POINTS, ONE FUNNEL</text>
+  <text class="group-title" x="640" y="1057" text-anchor="middle">CONSUMERS · PURE SUBSCRIBERS</text>
+
+  <!-- connectors -->
+  <g>
+    <path id="conn-fw-radio" class="connector" d="M490 170 C490 205 540 220 600 248"/>
+    <path id="conn-simfw-radio" class="connector" d="M800 170 C800 205 750 220 690 248"/>
+    <path id="conn-radio-pc" class="connector" d="M640 310 V354"/>
+    <path id="conn-pc-serial" class="connector" d="M600 408 C600 500 360 500 300 660"/>
+    <path id="conn-pc-ws" class="connector" d="M690 408 C690 500 560 500 520 660"/>
+    <path id="conn-serial-parser" class="connector" d="M300 724 C300 755 480 755 530 790"/>
+    <path id="conn-ws-parser" class="connector" d="M520 724 C520 755 590 760 610 790"/>
+    <path id="conn-sim-parser" class="connector" d="M740 724 C740 755 700 760 690 790"/>
+    <path id="conn-parser-event" class="connector" d="M620 906 V950"/>
+    <path id="conn-event-c1" class="connector connector-soft" d="M620 1014 C620 1044 208 1034 208 1068"/>
+    <path id="conn-event-c2" class="connector connector-soft" d="M620 1014 C620 1044 381 1034 381 1068"/>
+    <path id="conn-event-c3" class="connector connector-soft" d="M620 1014 C620 1044 554 1034 554 1068"/>
+    <path id="conn-event-c4" class="connector connector-soft" d="M620 1014 C620 1044 727 1034 727 1068"/>
+    <path id="conn-event-c5" class="connector connector-soft" d="M620 1014 C620 1044 900 1034 900 1068"/>
+    <path id="conn-event-c6" class="connector connector-soft" d="M620 1014 C620 1044 1073 1034 1073 1068"/>
+    <path id="conn-controls-parser" class="connector-control" d="M350 543 H880 Q895 543 895 558 V833 Q895 848 880 848 H805"/>
+    <path id="conn-controls-serial" class="connector-control" d="M235 586 C235 620 250 640 300 660"/>
+  </g>
+
+  
+    <g class="edge-tag" transform="translate(652,324)">
+      <rect x="0" y="0" width="38" height="17" rx="4"/>
+      <text x="19.0" y="11.4" text-anchor="middle">USB</text>
+    </g>
+  
+    <g class="edge-tag" transform="translate(536,502)">
+      <rect x="0" y="0" width="96" height="17" rx="4"/>
+      <text x="48.0" y="11.4" text-anchor="middle">Python bridge.py</text>
+    </g>
+  
+    <g class="edge-tag" transform="translate(738,524)">
+      <rect x="0" y="0" width="88" height="17" rx="4"/>
+      <text x="44.0" y="11.4" text-anchor="middle">sets streaming</text>
+    </g>
+  
+    <g class="edge-tag" transform="translate(134,596)">
+      <rect x="0" y="0" width="100" height="17" rx="4"/>
+      <text x="50.0" y="11.4" text-anchor="middle">SEP / CHUTE / ARM</text>
+    </g>
+
+  <!-- packets and arrival rings -->
+  <g class="packets">
+
+    <g class="packet" opacity="0">
+      <circle r="8" fill="#36ff92" opacity="0.16" filter="url(#packetGlow)"/>
+      <circle r="4.2" fill="#36ff92"/>
+      <circle r="1.7" fill="#f2fff8"/>
+      <text class="packet-label" x="10" y="3.2" fill="#36ff92">$CSAT</text>
+      <animate attributeName="opacity" dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.000833;0.000853;0.045833;0.045853;1"
+        values="0;0;1;1;0;0"/>
+      <animateMotion dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.000833;0.045833;1" keyPoints="0;0;1;1">
+        <mpath href="#conn-fw-radio" xlink:href="#conn-fw-radio"/>
+      </animateMotion>
+    </g>
+
+    <g class="packet" opacity="0">
+      <circle r="8" fill="#36ff92" opacity="0.16" filter="url(#packetGlow)"/>
+      <circle r="4.2" fill="#36ff92"/>
+      <circle r="1.7" fill="#f2fff8"/>
+      
+      <animate attributeName="opacity" dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.05;0.050020;0.095833;0.095853;1"
+        values="0;0;1;1;0;0"/>
+      <animateMotion dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.05;0.095833;1" keyPoints="0;0;1;1">
+        <mpath href="#conn-radio-pc" xlink:href="#conn-radio-pc"/>
+      </animateMotion>
+    </g>
+
+    <g class="packet" opacity="0">
+      <circle r="8" fill="#36ff92" opacity="0.16" filter="url(#packetGlow)"/>
+      <circle r="4.2" fill="#36ff92"/>
+      <circle r="1.7" fill="#f2fff8"/>
+      <text class="packet-label" x="10" y="3.2" fill="#36ff92">$CSAT</text>
+      <animate attributeName="opacity" dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.1;0.100020;0.145833;0.145853;1"
+        values="0;0;1;1;0;0"/>
+      <animateMotion dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.1;0.145833;1" keyPoints="0;0;1;1">
+        <mpath href="#conn-pc-serial" xlink:href="#conn-pc-serial"/>
+      </animateMotion>
+    </g>
+
+    <g class="packet" opacity="0">
+      <circle r="8" fill="#36ff92" opacity="0.16" filter="url(#packetGlow)"/>
+      <circle r="4.2" fill="#36ff92"/>
+      <circle r="1.7" fill="#f2fff8"/>
+      <text class="packet-label" x="10" y="3.2" fill="#36ff92">raw line</text>
+      <animate attributeName="opacity" dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.15;0.150020;0.195833;0.195853;1"
+        values="0;0;1;1;0;0"/>
+      <animateMotion dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.15;0.195833;1" keyPoints="0;0;1;1">
+        <mpath href="#conn-serial-parser" xlink:href="#conn-serial-parser"/>
+      </animateMotion>
+    </g>
+
+    <g class="packet" opacity="0">
+      <circle r="8" fill="#36ff92" opacity="0.16" filter="url(#packetGlow)"/>
+      <circle r="4.2" fill="#36ff92"/>
+      <circle r="1.7" fill="#f2fff8"/>
+      <text class="packet-label" x="10" y="3.2" fill="#36ff92">telemetry</text>
+      <animate attributeName="opacity" dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.2;0.200020;0.233333;0.233353;1"
+        values="0;0;1;1;0;0"/>
+      <animateMotion dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.2;0.233333;1" keyPoints="0;0;1;1">
+        <mpath href="#conn-parser-event" xlink:href="#conn-parser-event"/>
+      </animateMotion>
+    </g>
+
+    <g class="packet" opacity="0">
+      <circle r="8" fill="#36ff92" opacity="0.16" filter="url(#packetGlow)"/>
+      <circle r="4.2" fill="#36ff92"/>
+      <circle r="1.7" fill="#f2fff8"/>
+      
+      <animate attributeName="opacity" dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.2375;0.237520;0.289583;0.289603;1"
+        values="0;0;1;1;0;0"/>
+      <animateMotion dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.2375;0.289583;1" keyPoints="0;0;1;1">
+        <mpath href="#conn-event-c1" xlink:href="#conn-event-c1"/>
+      </animateMotion>
+    </g>
+
+    <g class="packet" opacity="0">
+      <circle r="8" fill="#36ff92" opacity="0.16" filter="url(#packetGlow)"/>
+      <circle r="4.2" fill="#36ff92"/>
+      <circle r="1.7" fill="#f2fff8"/>
+      
+      <animate attributeName="opacity" dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.2375;0.237520;0.289583;0.289603;1"
+        values="0;0;1;1;0;0"/>
+      <animateMotion dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.2375;0.289583;1" keyPoints="0;0;1;1">
+        <mpath href="#conn-event-c2" xlink:href="#conn-event-c2"/>
+      </animateMotion>
+    </g>
+
+    <g class="packet" opacity="0">
+      <circle r="8" fill="#36ff92" opacity="0.16" filter="url(#packetGlow)"/>
+      <circle r="4.2" fill="#36ff92"/>
+      <circle r="1.7" fill="#f2fff8"/>
+      
+      <animate attributeName="opacity" dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.2375;0.237520;0.289583;0.289603;1"
+        values="0;0;1;1;0;0"/>
+      <animateMotion dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.2375;0.289583;1" keyPoints="0;0;1;1">
+        <mpath href="#conn-event-c3" xlink:href="#conn-event-c3"/>
+      </animateMotion>
+    </g>
+
+    <g class="packet" opacity="0">
+      <circle r="8" fill="#36ff92" opacity="0.16" filter="url(#packetGlow)"/>
+      <circle r="4.2" fill="#36ff92"/>
+      <circle r="1.7" fill="#f2fff8"/>
+      
+      <animate attributeName="opacity" dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.2375;0.237520;0.289583;0.289603;1"
+        values="0;0;1;1;0;0"/>
+      <animateMotion dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.2375;0.289583;1" keyPoints="0;0;1;1">
+        <mpath href="#conn-event-c4" xlink:href="#conn-event-c4"/>
+      </animateMotion>
+    </g>
+
+    <g class="packet" opacity="0">
+      <circle r="8" fill="#36ff92" opacity="0.16" filter="url(#packetGlow)"/>
+      <circle r="4.2" fill="#36ff92"/>
+      <circle r="1.7" fill="#f2fff8"/>
+      
+      <animate attributeName="opacity" dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.2375;0.237520;0.289583;0.289603;1"
+        values="0;0;1;1;0;0"/>
+      <animateMotion dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.2375;0.289583;1" keyPoints="0;0;1;1">
+        <mpath href="#conn-event-c5" xlink:href="#conn-event-c5"/>
+      </animateMotion>
+    </g>
+
+    <g class="packet" opacity="0">
+      <circle r="8" fill="#36ff92" opacity="0.16" filter="url(#packetGlow)"/>
+      <circle r="4.2" fill="#36ff92"/>
+      <circle r="1.7" fill="#f2fff8"/>
+      
+      <animate attributeName="opacity" dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.2375;0.237520;0.289583;0.289603;1"
+        values="0;0;1;1;0;0"/>
+      <animateMotion dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.2375;0.289583;1" keyPoints="0;0;1;1">
+        <mpath href="#conn-event-c6" xlink:href="#conn-event-c6"/>
+      </animateMotion>
+    </g>
+
+    <g class="packet" opacity="0">
+      <circle r="8" fill="#36ff92" opacity="0.16" filter="url(#packetGlow)"/>
+      <circle r="4.2" fill="#36ff92"/>
+      <circle r="1.7" fill="#f2fff8"/>
+      
+      <animate attributeName="opacity" dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.316667;0.316687;0.366667;0.366687;1"
+        values="0;0;1;1;0;0"/>
+      <animateMotion dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.316667;0.366667;1" keyPoints="0;0;1;1">
+        <mpath href="#conn-pc-ws" xlink:href="#conn-pc-ws"/>
+      </animateMotion>
+    </g>
+
+    <g class="packet" opacity="0">
+      <circle r="8" fill="#36ff92" opacity="0.16" filter="url(#packetGlow)"/>
+      <circle r="4.2" fill="#36ff92"/>
+      <circle r="1.7" fill="#f2fff8"/>
+      <text class="packet-label" x="10" y="3.2" fill="#36ff92">raw line</text>
+      <animate attributeName="opacity" dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.370833;0.370853;0.416667;0.416687;1"
+        values="0;0;1;1;0;0"/>
+      <animateMotion dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.370833;0.416667;1" keyPoints="0;0;1;1">
+        <mpath href="#conn-ws-parser" xlink:href="#conn-ws-parser"/>
+      </animateMotion>
+    </g>
+
+    <g class="packet" opacity="0">
+      <circle r="8" fill="#36ff92" opacity="0.16" filter="url(#packetGlow)"/>
+      <circle r="4.2" fill="#36ff92"/>
+      <circle r="1.7" fill="#f2fff8"/>
+      <text class="packet-label" x="10" y="3.2" fill="#36ff92">telemetry</text>
+      <animate attributeName="opacity" dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.420833;0.420853;0.454167;0.454187;1"
+        values="0;0;1;1;0;0"/>
+      <animateMotion dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.420833;0.454167;1" keyPoints="0;0;1;1">
+        <mpath href="#conn-parser-event" xlink:href="#conn-parser-event"/>
+      </animateMotion>
+    </g>
+
+    <g class="packet" opacity="0">
+      <circle r="8" fill="#36ff92" opacity="0.16" filter="url(#packetGlow)"/>
+      <circle r="4.2" fill="#36ff92"/>
+      <circle r="1.7" fill="#f2fff8"/>
+      
+      <animate attributeName="opacity" dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.458333;0.458353;0.510417;0.510437;1"
+        values="0;0;1;1;0;0"/>
+      <animateMotion dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.458333;0.510417;1" keyPoints="0;0;1;1">
+        <mpath href="#conn-event-c1" xlink:href="#conn-event-c1"/>
+      </animateMotion>
+    </g>
+
+    <g class="packet" opacity="0">
+      <circle r="8" fill="#36ff92" opacity="0.16" filter="url(#packetGlow)"/>
+      <circle r="4.2" fill="#36ff92"/>
+      <circle r="1.7" fill="#f2fff8"/>
+      
+      <animate attributeName="opacity" dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.458333;0.458353;0.510417;0.510437;1"
+        values="0;0;1;1;0;0"/>
+      <animateMotion dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.458333;0.510417;1" keyPoints="0;0;1;1">
+        <mpath href="#conn-event-c2" xlink:href="#conn-event-c2"/>
+      </animateMotion>
+    </g>
+
+    <g class="packet" opacity="0">
+      <circle r="8" fill="#36ff92" opacity="0.16" filter="url(#packetGlow)"/>
+      <circle r="4.2" fill="#36ff92"/>
+      <circle r="1.7" fill="#f2fff8"/>
+      
+      <animate attributeName="opacity" dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.458333;0.458353;0.510417;0.510437;1"
+        values="0;0;1;1;0;0"/>
+      <animateMotion dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.458333;0.510417;1" keyPoints="0;0;1;1">
+        <mpath href="#conn-event-c3" xlink:href="#conn-event-c3"/>
+      </animateMotion>
+    </g>
+
+    <g class="packet" opacity="0">
+      <circle r="8" fill="#36ff92" opacity="0.16" filter="url(#packetGlow)"/>
+      <circle r="4.2" fill="#36ff92"/>
+      <circle r="1.7" fill="#f2fff8"/>
+      
+      <animate attributeName="opacity" dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.458333;0.458353;0.510417;0.510437;1"
+        values="0;0;1;1;0;0"/>
+      <animateMotion dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.458333;0.510417;1" keyPoints="0;0;1;1">
+        <mpath href="#conn-event-c4" xlink:href="#conn-event-c4"/>
+      </animateMotion>
+    </g>
+
+    <g class="packet" opacity="0">
+      <circle r="8" fill="#36ff92" opacity="0.16" filter="url(#packetGlow)"/>
+      <circle r="4.2" fill="#36ff92"/>
+      <circle r="1.7" fill="#f2fff8"/>
+      
+      <animate attributeName="opacity" dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.458333;0.458353;0.510417;0.510437;1"
+        values="0;0;1;1;0;0"/>
+      <animateMotion dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.458333;0.510417;1" keyPoints="0;0;1;1">
+        <mpath href="#conn-event-c5" xlink:href="#conn-event-c5"/>
+      </animateMotion>
+    </g>
+
+    <g class="packet" opacity="0">
+      <circle r="8" fill="#36ff92" opacity="0.16" filter="url(#packetGlow)"/>
+      <circle r="4.2" fill="#36ff92"/>
+      <circle r="1.7" fill="#f2fff8"/>
+      
+      <animate attributeName="opacity" dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.458333;0.458353;0.510417;0.510437;1"
+        values="0;0;1;1;0;0"/>
+      <animateMotion dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.458333;0.510417;1" keyPoints="0;0;1;1">
+        <mpath href="#conn-event-c6" xlink:href="#conn-event-c6"/>
+      </animateMotion>
+    </g>
+
+    <g class="packet" opacity="0">
+      <circle r="8" fill="#36ff92" opacity="0.16" filter="url(#packetGlow)"/>
+      <circle r="4.2" fill="#36ff92"/>
+      <circle r="1.7" fill="#f2fff8"/>
+      <text class="packet-label" x="10" y="3.2" fill="#36ff92">synthetic</text>
+      <animate attributeName="opacity" dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.533333;0.533353;0.583333;0.583353;1"
+        values="0;0;1;1;0;0"/>
+      <animateMotion dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.533333;0.583333;1" keyPoints="0;0;1;1">
+        <mpath href="#conn-sim-parser" xlink:href="#conn-sim-parser"/>
+      </animateMotion>
+    </g>
+
+    <g class="packet" opacity="0">
+      <circle r="8" fill="#36ff92" opacity="0.16" filter="url(#packetGlow)"/>
+      <circle r="4.2" fill="#36ff92"/>
+      <circle r="1.7" fill="#f2fff8"/>
+      <text class="packet-label" x="10" y="3.2" fill="#36ff92">telemetry</text>
+      <animate attributeName="opacity" dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.5875;0.587520;0.620833;0.620853;1"
+        values="0;0;1;1;0;0"/>
+      <animateMotion dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.5875;0.620833;1" keyPoints="0;0;1;1">
+        <mpath href="#conn-parser-event" xlink:href="#conn-parser-event"/>
+      </animateMotion>
+    </g>
+
+    <g class="packet" opacity="0">
+      <circle r="8" fill="#36ff92" opacity="0.16" filter="url(#packetGlow)"/>
+      <circle r="4.2" fill="#36ff92"/>
+      <circle r="1.7" fill="#f2fff8"/>
+      
+      <animate attributeName="opacity" dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.625;0.625020;0.677083;0.677103;1"
+        values="0;0;1;1;0;0"/>
+      <animateMotion dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.625;0.677083;1" keyPoints="0;0;1;1">
+        <mpath href="#conn-event-c1" xlink:href="#conn-event-c1"/>
+      </animateMotion>
+    </g>
+
+    <g class="packet" opacity="0">
+      <circle r="8" fill="#36ff92" opacity="0.16" filter="url(#packetGlow)"/>
+      <circle r="4.2" fill="#36ff92"/>
+      <circle r="1.7" fill="#f2fff8"/>
+      
+      <animate attributeName="opacity" dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.625;0.625020;0.677083;0.677103;1"
+        values="0;0;1;1;0;0"/>
+      <animateMotion dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.625;0.677083;1" keyPoints="0;0;1;1">
+        <mpath href="#conn-event-c2" xlink:href="#conn-event-c2"/>
+      </animateMotion>
+    </g>
+
+    <g class="packet" opacity="0">
+      <circle r="8" fill="#36ff92" opacity="0.16" filter="url(#packetGlow)"/>
+      <circle r="4.2" fill="#36ff92"/>
+      <circle r="1.7" fill="#f2fff8"/>
+      
+      <animate attributeName="opacity" dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.625;0.625020;0.677083;0.677103;1"
+        values="0;0;1;1;0;0"/>
+      <animateMotion dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.625;0.677083;1" keyPoints="0;0;1;1">
+        <mpath href="#conn-event-c3" xlink:href="#conn-event-c3"/>
+      </animateMotion>
+    </g>
+
+    <g class="packet" opacity="0">
+      <circle r="8" fill="#36ff92" opacity="0.16" filter="url(#packetGlow)"/>
+      <circle r="4.2" fill="#36ff92"/>
+      <circle r="1.7" fill="#f2fff8"/>
+      
+      <animate attributeName="opacity" dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.625;0.625020;0.677083;0.677103;1"
+        values="0;0;1;1;0;0"/>
+      <animateMotion dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.625;0.677083;1" keyPoints="0;0;1;1">
+        <mpath href="#conn-event-c4" xlink:href="#conn-event-c4"/>
+      </animateMotion>
+    </g>
+
+    <g class="packet" opacity="0">
+      <circle r="8" fill="#36ff92" opacity="0.16" filter="url(#packetGlow)"/>
+      <circle r="4.2" fill="#36ff92"/>
+      <circle r="1.7" fill="#f2fff8"/>
+      
+      <animate attributeName="opacity" dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.625;0.625020;0.677083;0.677103;1"
+        values="0;0;1;1;0;0"/>
+      <animateMotion dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.625;0.677083;1" keyPoints="0;0;1;1">
+        <mpath href="#conn-event-c5" xlink:href="#conn-event-c5"/>
+      </animateMotion>
+    </g>
+
+    <g class="packet" opacity="0">
+      <circle r="8" fill="#36ff92" opacity="0.16" filter="url(#packetGlow)"/>
+      <circle r="4.2" fill="#36ff92"/>
+      <circle r="1.7" fill="#f2fff8"/>
+      
+      <animate attributeName="opacity" dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.625;0.625020;0.677083;0.677103;1"
+        values="0;0;1;1;0;0"/>
+      <animateMotion dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.625;0.677083;1" keyPoints="0;0;1;1">
+        <mpath href="#conn-event-c6" xlink:href="#conn-event-c6"/>
+      </animateMotion>
+    </g>
+
+    <g class="packet" opacity="0">
+      <circle r="8" fill="#ff5f6d" opacity="0.16" filter="url(#packetGlow)"/>
+      <circle r="4.2" fill="#ff5f6d"/>
+      <circle r="1.7" fill="#f2fff8"/>
+      <text class="packet-label" x="10" y="3.2" fill="#ff5f6d">bad XOR</text>
+      <animate attributeName="opacity" dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.704167;0.704187;0.75;0.750020;1"
+        values="0;0;1;1;0;0"/>
+      <animateMotion dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.704167;0.75;1" keyPoints="0;0;1;1">
+        <mpath href="#conn-serial-parser" xlink:href="#conn-serial-parser"/>
+      </animateMotion>
+    </g>
+
+    <g class="packet" opacity="0">
+      <circle r="8" fill="#36ff92" opacity="0.16" filter="url(#packetGlow)"/>
+      <circle r="4.2" fill="#36ff92"/>
+      <circle r="1.7" fill="#f2fff8"/>
+      
+      <animate attributeName="opacity" dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.841667;0.841687;0.8875;0.887520;1"
+        values="0;0;1;1;0;0"/>
+      <animateMotion dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.841667;0.8875;1" keyPoints="0;0;1;1">
+        <mpath href="#conn-controls-parser" xlink:href="#conn-controls-parser"/>
+      </animateMotion>
+    </g>
+
+    <g class="packet" opacity="0">
+      <circle r="8" fill="#36ff92" opacity="0.16" filter="url(#packetGlow)"/>
+      <circle r="4.2" fill="#36ff92"/>
+      <circle r="1.7" fill="#f2fff8"/>
+      
+      <animate attributeName="opacity" dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.895833;0.895853;0.945833;0.945853;1"
+        values="0;0;1;1;0;0"/>
+      <animateMotion dur="24s" repeatCount="indefinite"
+        calcMode="linear" keyTimes="0;0.895833;0.945833;1" keyPoints="0;0;1;1">
+        <mpath href="#conn-controls-serial" xlink:href="#conn-controls-serial"/>
+      </animateMotion>
+    </g>
+  </g>
+  <!-- components -->
+
+    <g class="node node-hw" id="fw">
+      <rect class="base" x="350" y="78" width="280" height="92" rx="10"/>
+
+      <text class="node-title" x="490.0" y="103" text-anchor="middle">cansat_firmware.ino</text>
+      <text class="node-sub" x="490.0" y="123" text-anchor="middle">BMP280 · MPU-6050 · GPS</text>
+      <text class="node-sub" x="490.0" y="140" text-anchor="middle">5 Hz · 115200 baud</text>
+    </g>
+
+    <g class="node node-hw" id="simfw">
+      <rect class="base" x="660" y="78" width="280" height="92" rx="10"/>
+
+      <text class="node-title" x="800.0" y="103" text-anchor="middle">cansat_simulator.ino</text>
+      <text class="node-sub" x="800.0" y="123" text-anchor="middle">hardware-free flight (Req 11)</text>
+      <text class="node-sub" x="800.0" y="140" text-anchor="middle">synthetic $CSAT frames</text>
+    </g>
+
+    <g class="node node-hw" id="radio">
+      <rect class="base" x="530" y="248" width="220" height="62" rx="31"/>
+      <rect class="glow arrive-success" x="530" y="248" width="220" height="62" rx="31" style="animation-delay:-22.90s"/>
+      <text class="node-title" x="640.0" y="273" text-anchor="middle">Radio downlink</text>
+      <text class="node-sub" x="640.0" y="291" text-anchor="middle">$CSAT,…*XX · 18 fields</text>
+    </g>
+
+    <g class="node node-control" id="pc">
+      <rect class="base" x="550" y="354" width="180" height="54" rx="10"/>
+      <rect class="glow arrive-success" x="550" y="354" width="180" height="54" rx="10" style="animation-delay:-21.70s"/>
+      <text class="node-title" x="640.0" y="375" text-anchor="middle">PC serial port</text>
+      <text class="node-sub" x="640.0" y="393" text-anchor="middle">USB · COM @ 115200</text>
+    </g>
+
+    <g class="node node-control" id="controls">
+      <rect class="base" x="120" y="500" width="230" height="86" rx="10"/>
+
+      <text class="node-title" x="136" y="525" text-anchor="start">controls.js</text>
+      <text class="node-sub" x="136" y="545" text-anchor="start">Start / Stop gate · uplink cmds</text>
+      <text class="node-sub" x="136" y="562" text-anchor="start">clock · simulator</text>
+    </g>
+
+    <g class="node node-video" id="video">
+      <rect class="base" x="930" y="500" width="230" height="86" rx="10"/>
+
+      <text class="node-title" x="946" y="525" text-anchor="start">video.js</text>
+      <text class="node-sub" x="946" y="545" text-anchor="start">getUserMedia camera</text>
+      <text class="node-sub" x="946" y="562" text-anchor="start">independent of telemetry</text>
+    </g>
+
+    <g class="node node-input" id="serial">
+      <rect class="base" x="200" y="660" width="200" height="64" rx="10"/>
+      <rect class="glow arrive-success" x="200" y="660" width="200" height="64" rx="10" style="animation-delay:-20.50s"/>
+      <rect class="glow arrive-success" x="200" y="660" width="200" height="64" rx="10" style="animation-delay:-1.30s"/>
+      <text class="node-title" x="216" y="685" text-anchor="start">serial.js</text>
+      <text class="node-sub" x="216" y="703" text-anchor="start">Web Serial API</text>
+    </g>
+
+    <g class="node node-input" id="ws">
+      <rect class="base" x="420" y="660" width="200" height="64" rx="10"/>
+      <rect class="glow arrive-success" x="420" y="660" width="200" height="64" rx="10" style="animation-delay:-15.20s"/>
+      <text class="node-title" x="436" y="685" text-anchor="start">websocket.js</text>
+      <text class="node-sub" x="436" y="703" text-anchor="start">ws://localhost:8765</text>
+    </g>
+
+    <g class="node node-input" id="sim">
+      <rect class="base" x="640" y="660" width="200" height="64" rx="10"/>
+
+      <text class="node-title" x="656" y="685" text-anchor="start">controls.js simulator</text>
+      <text class="node-sub" x="656" y="703" text-anchor="start">synthetic $CSAT (Req 11)</text>
+    </g>
+
+    <g class="node node-parser" id="parser">
+      <rect class="base" x="435" y="790" width="370" height="116" rx="10"/>
+
+            <rect class="glow arrive-success" x="435" y="790" width="370" height="116" rx="10" style="animation-delay:-19.30s"/>
+      <rect class="glow arrive-success" x="435" y="790" width="370" height="116" rx="10" style="animation-delay:-14.00s"/>
+      <rect class="glow arrive-success" x="435" y="790" width="370" height="116" rx="10" style="animation-delay:-10.00s"/>
+      <rect class="glow arrive-success" x="435" y="790" width="370" height="116" rx="10" style="animation-delay:-2.70s"/>
+      <rect class="glow arrive-fail" x="435" y="790" width="370" height="116" rx="10" style="animation-delay:-6.00s"/>
+      <text class="node-title" x="451" y="815" text-anchor="start">parser.js · dispatchTelemetry(raw)</text>
+      <text class="node-sub" x="451" y="835" text-anchor="start">① validate XOR checksum</text>
+      <text class="node-sub" x="451" y="852" text-anchor="start">② split 18 fields</text>
+      <text class="node-sub" x="451" y="869" text-anchor="start">③ derive descent rate + 4-digit error code</text>
+      <text class="node-sub" x="451" y="886" text-anchor="start">④ gate on window.GCS.streaming</text>
+    </g>
+
+    <g class="node node-consumer" id="charts">
+      <rect class="base" x="128" y="1068" width="160" height="64" rx="10"/>
+      <rect class="glow arrive-success" x="128" y="1068" width="160" height="64" rx="10" style="animation-delay:-17.05s"/>
+      <rect class="glow arrive-success" x="128" y="1068" width="160" height="64" rx="10" style="animation-delay:-11.75s"/>
+      <rect class="glow arrive-success" x="128" y="1068" width="160" height="64" rx="10" style="animation-delay:-7.75s"/>
+      <text class="node-title" x="208.0" y="1093" text-anchor="middle">charts.js</text>
+      <text class="node-sub" x="208.0" y="1111" text-anchor="middle">Chart.js graphs</text>
+    </g>
+
+    <g class="node node-consumer" id="map">
+      <rect class="base" x="301" y="1068" width="160" height="64" rx="10"/>
+      <rect class="glow arrive-success" x="301" y="1068" width="160" height="64" rx="10" style="animation-delay:-17.05s"/>
+      <rect class="glow arrive-success" x="301" y="1068" width="160" height="64" rx="10" style="animation-delay:-11.75s"/>
+      <rect class="glow arrive-success" x="301" y="1068" width="160" height="64" rx="10" style="animation-delay:-7.75s"/>
+      <text class="node-title" x="381.0" y="1093" text-anchor="middle">map.js</text>
+      <text class="node-sub" x="381.0" y="1111" text-anchor="middle">Leaflet GPS track</text>
+    </g>
+
+    <g class="node node-consumer" id="orientation">
+      <rect class="base" x="474" y="1068" width="160" height="64" rx="10"/>
+      <rect class="glow arrive-success" x="474" y="1068" width="160" height="64" rx="10" style="animation-delay:-17.05s"/>
+      <rect class="glow arrive-success" x="474" y="1068" width="160" height="64" rx="10" style="animation-delay:-11.75s"/>
+      <rect class="glow arrive-success" x="474" y="1068" width="160" height="64" rx="10" style="animation-delay:-7.75s"/>
+      <text class="node-title" x="554.0" y="1093" text-anchor="middle">orientation.js</text>
+      <text class="node-sub" x="554.0" y="1111" text-anchor="middle">Three.js attitude cube</text>
+    </g>
+
+    <g class="node node-consumer" id="errors">
+      <rect class="base" x="647" y="1068" width="160" height="64" rx="10"/>
+      <rect class="glow arrive-success" x="647" y="1068" width="160" height="64" rx="10" style="animation-delay:-17.05s"/>
+      <rect class="glow arrive-success" x="647" y="1068" width="160" height="64" rx="10" style="animation-delay:-11.75s"/>
+      <rect class="glow arrive-success" x="647" y="1068" width="160" height="64" rx="10" style="animation-delay:-7.75s"/>
+      <text class="node-title" x="727.0" y="1093" text-anchor="middle">error-codes.js</text>
+      <text class="node-sub" x="727.0" y="1111" text-anchor="middle">fault banner + log</text>
+    </g>
+
+    <g class="node node-consumer" id="mission">
+      <rect class="base" x="820" y="1068" width="160" height="64" rx="10"/>
+      <rect class="glow arrive-success" x="820" y="1068" width="160" height="64" rx="10" style="animation-delay:-17.05s"/>
+      <rect class="glow arrive-success" x="820" y="1068" width="160" height="64" rx="10" style="animation-delay:-11.75s"/>
+      <rect class="glow arrive-success" x="820" y="1068" width="160" height="64" rx="10" style="animation-delay:-7.75s"/>
+      <text class="node-title" x="900.0" y="1093" text-anchor="middle">mission.js</text>
+      <text class="node-sub" x="900.0" y="1111" text-anchor="middle">state · timer · link stats</text>
+    </g>
+
+    <g class="node node-consumer" id="data">
+      <rect class="base" x="993" y="1068" width="160" height="64" rx="10"/>
+      <rect class="glow arrive-success" x="993" y="1068" width="160" height="64" rx="10" style="animation-delay:-17.05s"/>
+      <rect class="glow arrive-success" x="993" y="1068" width="160" height="64" rx="10" style="animation-delay:-11.75s"/>
+      <rect class="glow arrive-success" x="993" y="1068" width="160" height="64" rx="10" style="animation-delay:-7.75s"/>
+      <text class="node-title" x="1073.0" y="1093" text-anchor="middle">data-manager.js</text>
+      <text class="node-sub" x="1073.0" y="1111" text-anchor="middle">buffer · CSV · localStorage</text>
+    </g>
+    <g class="node node-bus" id="event">
+      <path class="base" d="M490 982 L512 950 H728 L750 982 L728 1014 H512 Z"/>
+      <path class="glow arrive-success" d="M490 982 L512 950 H728 L750 982 L728 1014 H512 Z" style="animation-delay:-18.40s"/>
+      <path class="glow arrive-success" d="M490 982 L512 950 H728 L750 982 L728 1014 H512 Z" style="animation-delay:-13.10s"/>
+      <path class="glow arrive-success" d="M490 982 L512 950 H728 L750 982 L728 1014 H512 Z" style="animation-delay:-9.10s"/>
+      <text class="node-title" x="620" y="978" text-anchor="middle">CustomEvent 'telemetry'</text>
+      <text class="node-sub" x="620" y="996" text-anchor="middle">SignalBus · single event</text>
+    </g>
+
+  <!-- checksum failure annotation -->
+  <g class="failure-note" style="animation-delay:-6.00s">
+    <rect x="820" y="861" width="170" height="24" rx="6"/>
+    <text x="905" y="877" text-anchor="middle">✕ checksum fail · packet dropped</text>
+  </g>
+
+  <!-- arrival rings sit above the component borders -->
+  <g class="rings">
+    <circle class="ring arrive-success" cx="600" cy="248" r="12" style="animation-delay:-22.90s"/>
+    <circle class="ring arrive-success" cx="640" cy="354" r="12" style="animation-delay:-21.70s"/>
+    <circle class="ring arrive-success" cx="300" cy="660" r="12" style="animation-delay:-20.50s"/>
+    <circle class="ring arrive-success" cx="530" cy="790" r="12" style="animation-delay:-19.30s"/>
+    <circle class="ring arrive-success" cx="620" cy="950" r="12" style="animation-delay:-18.40s"/>
+    <circle class="ring arrive-success" cx="208" cy="1068" r="12" style="animation-delay:-17.05s"/>
+    <circle class="ring arrive-success" cx="381" cy="1068" r="12" style="animation-delay:-17.05s"/>
+    <circle class="ring arrive-success" cx="554" cy="1068" r="12" style="animation-delay:-17.05s"/>
+    <circle class="ring arrive-success" cx="727" cy="1068" r="12" style="animation-delay:-17.05s"/>
+    <circle class="ring arrive-success" cx="900" cy="1068" r="12" style="animation-delay:-17.05s"/>
+    <circle class="ring arrive-success" cx="1073" cy="1068" r="12" style="animation-delay:-17.05s"/>
+    <circle class="ring arrive-success" cx="520" cy="660" r="12" style="animation-delay:-15.20s"/>
+    <circle class="ring arrive-success" cx="610" cy="790" r="12" style="animation-delay:-14.00s"/>
+    <circle class="ring arrive-success" cx="620" cy="950" r="12" style="animation-delay:-13.10s"/>
+    <circle class="ring arrive-success" cx="208" cy="1068" r="12" style="animation-delay:-11.75s"/>
+    <circle class="ring arrive-success" cx="381" cy="1068" r="12" style="animation-delay:-11.75s"/>
+    <circle class="ring arrive-success" cx="554" cy="1068" r="12" style="animation-delay:-11.75s"/>
+    <circle class="ring arrive-success" cx="727" cy="1068" r="12" style="animation-delay:-11.75s"/>
+    <circle class="ring arrive-success" cx="900" cy="1068" r="12" style="animation-delay:-11.75s"/>
+    <circle class="ring arrive-success" cx="1073" cy="1068" r="12" style="animation-delay:-11.75s"/>
+    <circle class="ring arrive-success" cx="690" cy="790" r="12" style="animation-delay:-10.00s"/>
+    <circle class="ring arrive-success" cx="620" cy="950" r="12" style="animation-delay:-9.10s"/>
+    <circle class="ring arrive-success" cx="208" cy="1068" r="12" style="animation-delay:-7.75s"/>
+    <circle class="ring arrive-success" cx="381" cy="1068" r="12" style="animation-delay:-7.75s"/>
+    <circle class="ring arrive-success" cx="554" cy="1068" r="12" style="animation-delay:-7.75s"/>
+    <circle class="ring arrive-success" cx="727" cy="1068" r="12" style="animation-delay:-7.75s"/>
+    <circle class="ring arrive-success" cx="900" cy="1068" r="12" style="animation-delay:-7.75s"/>
+    <circle class="ring arrive-success" cx="1073" cy="1068" r="12" style="animation-delay:-7.75s"/>
+    <circle class="ring arrive-fail" cx="530" cy="790" r="12" style="animation-delay:-6.00s"/>
+    <circle class="ring arrive-success" cx="805" cy="848" r="12" style="animation-delay:-2.70s"/>
+    <circle class="ring arrive-success" cx="300" cy="660" r="12" style="animation-delay:-1.30s"/>
+  </g>
+
+  <!-- legend -->
+  <g class="legend" transform="translate(365,1178)">
+    <rect width="550" height="30" rx="8"/>
+    <circle cx="24" cy="15" r="4" fill="#36ff92"/>
+    <text x="34" y="18.3">successful telemetry / command</text>
+    <circle cx="214" cy="15" r="4" fill="#ff5f6d"/>
+    <text x="224" y="18.3">checksum failure · dropped</text>
+    <path d="M402 15 H432" fill="none" stroke="#5e7d94" stroke-width="1.4" stroke-dasharray="5 5"/>
+    <text x="442" y="18.3">control / uplink</text>
+  </g>
+</svg>
