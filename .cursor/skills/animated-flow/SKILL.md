@@ -19,6 +19,7 @@ Read the code and find the one thing that moves through this project (a packet, 
 
 Add an animated SVG diagram (and link it in `README.md`) when the repository has a multi-step execution path, routing/branching decision, queue/retry loop, or state transition that is easier to follow visually than in prose alone. Pair it with a concise Markdown step/branch table (and project-specific reference tables such as endpoints, CLI commands, modules, or config vars) only when those items actually exist in the code and clarify how each step or branch behaves. Add nothing at all (or keep `README.md` untouched) if the repository has no real runtime/data flow (such as a bare config dump, static notes, or a single helper file) or if the existing diagram and tables already match the current code accurately.
 Replace an existing diagram of the same flow. Never keep both.
+If the existing diagram does not follow the style in `examples/flow-example.svg` (more than 6 boxes, text crossed by wires or rings), redraw it even if it is accurate.
 
 
 
